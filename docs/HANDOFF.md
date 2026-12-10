@@ -1,6 +1,7 @@
 # HANDOFF — trạng thái dự án `quick-app2api` (để làm tiếp lần sau)
 
-> Cập nhật cuối: **2026-12-10 (R42)** · **live mode ĐÃ CHẠY THẬT với AWS Quick** (turn thật, usage thật, quota thật).
+> Cập nhật cuối: **2026-12-10 (R43)** · **live mode ĐÃ CHẠY THẬT với AWS Quick** (turn thật, usage thật, quota thật).
+> **Bắt đầu phiên mới ⇒ đọc §31** (bàn giao R43: việc còn lại theo thứ tự, quyết định cần operator, bẫy).
 >
 > 🟢 **R42 (2026-12-10) — ĐỢT §25 ĐÓNG HẲN, VÀ CODE ĐƯỢC ĐÓNG BĂNG.** Operator restart (`npm start`) +
 > harvest lại phiên thật ⇒ **D-rẻ nghiệm thu ĐẠT lần đầu tiên trên máy**: `sessionExpiresAt` =
@@ -152,8 +153,9 @@ keeper    : `npm run keeper:armed` (foreground, **KHÔNG autostart** — xem §1
 
 ### 0.3 Việc tiếp theo (theo thứ tự)
 
-> ✅ **ĐỌC §29 TRƯỚC** — quyết định R42 (2026-12-10): đợt §25 đóng hẳn, **code đóng băng**, 2 việc chuyển
-> thành KHÔNG LÀM, proactive refresh **HUỶ** (không phải hoãn). Việc duy nhất còn mở: **`git init`**.
+> ✅ **ĐỌC §31 TRƯỚC** — bàn giao mới nhất (R43, 2026-12-10): danh sách việc còn lại + quyết định cần
+> operator + bẫy phải nhớ. §29 giữ nguyên làm bối cảnh R42 (đóng băng code, 2 việc thành KHÔNG LÀM,
+> proactive refresh **HUỶ**, `git init` đã làm).
 > §24 là backlog đã đóng; §25 là kế hoạch đã duyệt và **đã hoàn thành 5/5 + đã nghiệm thu trên máy**.
 > **Cụm R36 (A3) vẫn CHƯA nghiệm thu đủ:** §24.1 P0 đòi `seed` ≥5 lần trên profile trắng, đếm đúng là
 > **0/5 sạch**. Nhưng R42 đã chốt **không chạy tiếp P0** trừ khi bug Google sign-in tái diễn (§29.2).
@@ -1988,7 +1990,7 @@ Ngoài 3 dấu hiệu trên ⇒ **không sửa code**. Sửa doc thì được (
 | Tách `parseCookieExpiry` (cổng 401) vs `parseSessionCookieExpiry` (metadata) | 🟢 **GIỮ nguyên ranh giới** | Tách "dữ liệu điều khiển auth" khỏi "số hiển thị" là kỷ luật đúng. **Đừng gộp** kể cả khi trông trùng lặp |
 | `Handoff.md` | 🔴 **NGỪNG mở rộng** | 1882 dòng ⇒ mục đích "nhật ký review từng dòng" đã hoàn thành nhiệm vụ. Từ nay: chỉ §0 + §29 + mục mới khi có quyết định |
 
-### 29.5 Việc còn lại — **đúng 1 việc tuỳ chọn**
+### 29.5 Việc còn lại — ⚠️ **ĐÃ BỊ §31 THAY THẾ** (giữ làm lịch sử R42: `git init` đã xong)
 
 | # | Việc | Vì sao | Công |
 |---|---|---|---|
@@ -2363,3 +2365,88 @@ chậm.
 
 **Trạng thái commit `58cbc71`:** phát biểu "275/275" trong message là đúng với lần chạy ngay trước/sau đó,
 nhưng **lần chạy dùng để gate đã đỏ** — ghi ở đây thay vì sửa lịch sử commit.
+
+---
+
+## 31. BÀN GIAO R43 → ĐỢT SAU (2026-12-10) — **ĐỌC MỤC NÀY TRƯỚC**
+
+> Trạng thái: đợt §25 đóng (5/5) · R42 đóng băng code + `git init` · **R43 sửa 2 bug UI thật** và **bắt được
+> log flaky**. Test: **275/275** · lint OK (75 file) · 4 account đều `live` · git sạch (`a1657ca`).
+> Mục này thay §29.5 (danh sách việc còn lại cũ đã lỗi thời).
+
+### 31.1 Việc phải làm, theo đúng thứ tự
+
+| # | Việc | Ai | Vì sao / điều kiện xong | Công |
+|---|---|---|---|---|
+| **1** | **Restart `npm start`** | **operator** | Code R43 (`app.js` sửa 16:28) **chưa lên process** đang chạy (boot 02:18Z). Xong khi: nav bấm được `Overview/Sessions/Models/Requests`, và đổi combobox ở Accounts **không** xoá trang | 1 lệnh |
+| **2** | **Harvest lại 4 account** | **operator/tự động** | Hạn phiên đo 10:05Z: `ai.usage` **14:33Z (4.5h)**, `alphajump` 20:08Z, `legend961` 20:32Z, `hn96` 20:34Z ⇒ **hôm nay sẽ chết cả 4**. Recipe §29.8 (mức A/B/B′) | ~1' |
+| **3** | **Sửa flaky suite** (4 test) | dev | Đã có log (§30.8). Điều kiện xong: chạy **10 lần liền** cả suite, 0 đỏ. Cách: chờ accept sau `listen(0)` + retry 1 lần khi `ETIMEDOUT`. **Không** tăng timeout | ~40' |
+| **4** | **UI smoke test (thay DOM test)** | dev | Neon nói cần DOM test; thêm jsdom **phá zero-dependency**. Đề xuất không phá: `scripts/ui-smoke.mjs` dùng **CDP + gateway phụ** như §30.3, assert cho từng route: `#page-content` có con, `innerText` **không** chứa `"[object "`, `#page-title` khớp route, và 4 caller của `updateContent` (2 combobox + preset + diagnostics refresh). Chạy tay trước mỗi release | ~1h |
+| **5** | **Keeper tự bấm "Sign in"** | dev | Hôm nay phải click hộ 2 lần (§29.8). ~20 dòng trong vòng poll `signin_flow`: URL vẫn `quick.aws.com/sn` sau ~5s **và** có anchor `profile.aws.amazon.com` ⇒ click. **Không** bao giờ điền form/OTP | ~30' |
+| **6** | Nhãn combobox | dev | `#account-test-model` đang nằm cạnh ô search và **bị hiểu là filter** (§30.6). Đổi label thành `Test model:` + `aria-label`. 2 dòng | 5' |
+| **7** | Esc guard | dev | Esc khi dialog modal mở cũng đóng drawer phía sau ⇒ focus nhảy ra sau modal. 1 dòng: `if (document.querySelector('dialog[open]')) return;` (app.js handler `keydown`) | 5' |
+| **8** | Verify tier 2 account mới | **operator** | `legend961`/`hn96` vẫn `tier: unknown`, `modelStates` **unverified** (dù opus đã đo được, §29.9). Cần `GATEWAY_ADMIN_PASSWORD`: Admin → Models → **test** | 3' |
+| **9** | `export-diagnostics` | dev/optional | Gap thật duy nhất Neon nêu khi so UI với `gemini-app2api`: tự debug phải copy tay. Cần quyết định trước | ~30' |
+| **10** | Dọn CSS/JS chết | dev/optional | 136/256 class CSS không dùng; 5 hàm ≥150 dòng (`keeperWaitForSession` 357). **Chỉ làm SAU #4** — không có test DOM mà refactor là đổi rủi ro thật lấy code đẹp | ~2h |
+| **11** | Cắt `HANDOFF.md` | dev | File **2365 dòng** (ngưỡng tự đặt: >1500). Chuyển §23–§26 (đã đóng) sang `HANDOFF_OLD.md`; **giữ** §0, §27–§31. Cẩn thận: §27/§29/§30 tham chiếu §23/§26 khá nhiều — cắt xong phải grep lại mọi `§2x` | ~30' |
+
+### 31.2 Quyết định cần operator (chặn việc #4, #9)
+
+1. **DOM test**: thêm `jsdom`/`happy-dom` làm devDependency (phá zero-dep, đổi bản chất dự án) **hay** dùng
+   harness CDP như #4 (không dependency nhưng cần Chrome + gateway phụ, chậm hơn)? Tôi nghiêng **harness CDP**.
+2. **`fast`/haiku**: hiện **không có đường nào** qua API (§29.9-3). Có cần không? Nếu cần: `QUICK_AGENT_MODE_MAP`
+   + restart, nhưng `quick-standard` **thành** haiku (mất sonnet) vì chỉ có 3 model canonical.
+3. **Proactive refresh**: vẫn **HUỶ** (§28.2). Mở lại chỉ khi có 1 trong 3 dấu hiệu §29.2.
+
+### 31.3 Quy ước đóng băng (đã có tiền lệ R43)
+
+Code đóng băng (§29.2), **nhưng** R43 đã sửa 2 bug trong lúc đóng băng ⇒ tiêu chí dùng lại được:
+
+> Sửa được khi: (a) **mất chức năng/dữ liệu hiển thị** (không phải thẩm mỹ), (b) diff ≤ ~10 dòng *hoặc* là
+> một chỗ sửa khoá nhiều đường, (c) có **repro đo được** + **mutation test** chứng minh bản cũ đỏ/bản mới
+> xanh, (d) **không** chạm `src/quick-provider.mjs`, `src/gateway/pool.mjs`, `src/server.mjs` phần auth.
+
+Ngoài tiêu chí đó ⇒ chỉ sửa doc.
+
+### 31.4 Bẫy phải nhớ (đã trả giá)
+
+- **Chrome cache `app.js`** giữa các lần chạy cùng profile ⇒ mutation test báo sai "đã sửa". Xoá profile
+  (`~/.chrome-uitest`) trước mỗi lần. (§30.3)
+- **Không gate commit bằng `npm test | grep`** — pipe che exit code, và suite có flaky ~1/6. Chạy trần.
+  (§30.8 — chính tôi đã commit khi suite đỏ vì lỗi này)
+- **`hashchange`/`goto` gate bằng `DESCRIPTIONS`** ⇒ thêm route vào `ROUTES` **phải** thêm vào
+  `DESCRIPTIONS` **và** map tiêu đề trong `render()`. (§30.7)
+- **`replaceChildren`/`append` không nhận array** ⇒ chỉ dùng `renderInto()`/`el()`. (§30.4)
+- Node trên Windows: `/tmp/x` = `<ổ hiện tại>:\tmp\x` — dùng đường dẫn tuyệt đối trong script tạm.
+- Script tạm đặt ở `scripts/tmp-*.mjs` **và phải xoá**; doc này đã 2 lần phải dọn.
+
+### 31.5 Trạng thái máy lúc bàn giao (đo 2026-12-10T10:05Z)
+
+```
+gateway   : 18990 alive, nhưng process = code TRƯỚC R43  → việc #1
+keeper    : 18993 live · armed · busy:false · 4 profile có Google SSO trừ alphajump
+accounts  : 4 (alphajump/ai.usage = plus confirmed; legend961/hn96 = unknown)
+sessions  : ai.usage 14:33Z · alphajump 20:08Z · legend961 20:32Z · hn96 20:34Z (đều 10 cookies/9 cookies + wsUrl)
+model     : cả 4 account đạt `quick-pro` → smart → us.anthropic.claude-opus-5-5 (§29.9)
+git       : a1657ca · sạch · 133 file tracked · không có remote (chưa backup ngoài máy)
+test      : 275/275 · lint 75 file · extension check = entry-only (không chạy extension)
+temp      : 0 file tạm, gateway phụ 18992 đã tắt, ~/.quick-app2api-uitest đã xoá
+```
+
+### 31.6 Đừng làm lại
+
+`§24.5` (non-goals) · `§25.6` + `§28.2` (proactive refresh) · `§28.1` #3/#4/#5 (context_window, account free,
+Research ARN — đã chốt **KHÔNG LÀM**) · `§29.4` (bảng đóng băng: tokenizer, telemetry, `detectGoogleSession`
+— không mở rộng) · `§30` (2 bug đã sửa — đừng "sửa" lại theo hướng cũ).
+
+### 31.7 Bản đồ mục cho đợt này
+
+| Cần gì | Mục |
+|---|---|
+| 2 bug UI vừa sửa + cách repro không cần mật khẩu | **§30.1–§30.5** |
+| Nghĩa của combobox "Search accounts" | **§30.6** |
+| Review Neon + 4 route chết + refactor `toNodes` | **§30.7** |
+| Flaky suite: log, 2 giả thuyết bị loại, cách sửa | **§30.8** |
+| Hồi sinh account chết (3 mức) | **§29.8** |
+| Model mạnh nhất theo từng account | **§29.9** |
+| Quyết định đóng băng + 3 dấu hiệu mở lại | **§29.2, §29.4** |
