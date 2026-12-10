@@ -8,7 +8,7 @@
 > (đúng thiết kế §26.3), floor guard **không** kích, `sessionExpiryRejected = null`. **1 turn thật PASS**
 > qua code mới (`usage` thật: 70 625 prompt / 4 completion). Neon đánh giá lại toàn bộ việc còn dở ⇒
 > **2 việc thành KHÔNG LÀM**, **proactive refresh bị HUỶ** (không phải "hoãn"), **đóng băng code** —
-> xem **§29**. Còn lại đúng **1 việc**: **`git init`** (repo đến giờ vẫn KHÔNG có VCS) + 1 test tuỳ chọn.
+> xem **§29**. **`git init` ĐÃ LÀM 2026-12-10 — commit `23bc2df`, 133 file.** Còn lại: 1 test tuỳ chọn (§29.5).
 > **Đợt §25 gần xong — đọc §26 để biết đã xong bước nào.** §25.1 là thứ tự đã duyệt
 > (V2 → V1 → D-rẻ → V3 → V5, cố ý **không** chạm nhánh auth). **§24 đã đóng.**
 > **5/5 việc ĐÃ XONG, V1 đã THI HÀNH** (V2 §26.1 · D-rẻ §26.3 · V3 §26.4 · V5 §26.5 · **V1 §27**:
@@ -115,7 +115,7 @@
 | Requests page | **metadata-only** ring buffer (không lưu prompt; whitelist field, có test chứng minh) |
 | Giao diện | `styles.css` **MD5-identical** với `gemini-app2api`; 106/106 class có style |
 | Account dummy | **không còn** — chỉ seed `synthetic-acc-1` khi chạy ephemeral (`GATEWAY_DATA_DIR=none`) |
-| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. Việc còn mở: **`git init`** (§29.5) |
+| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. `git init` **đã làm** (`23bc2df`); còn 1 việc tuỳ chọn (§29.5) |
 
 ### 0.2 Trạng thái máy này (lúc bàn giao)
 
@@ -1947,9 +1947,12 @@ Ngoài 3 dấu hiệu trên ⇒ **không sửa code**. Sửa doc thì được (
 
 ### 29.3 Ba quan sát về môi trường (Neon: nghiêm trọng hơn mọi việc trong backlog)
 
-1. **Repo KHÔNG có git** (`git log` → *not a git repository*). 32k dòng JS, 275 test, 6 vòng review, và thủ
-   tục "mutation testing" hiện tại là **sửa tay → chạy → khôi phục → so md5**. Git làm việc đó trong 1
-   giây và còn cho bisect/revert. Neon xếp đây là **rủi ro lớn nhất toàn dự án**. → **Việc duy nhất còn mở.**
+1. ~~**Repo KHÔNG có git**~~ → **ĐÃ SỬA 2026-12-10 (R42): commit đầu `23bc2df`, 133 file, `main`.**
+   Bối cảnh: trước đó 32k dòng JS, 275 test, 6 vòng review mà **không có VCS**; thủ tục "mutation testing"
+   là sửa tay → chạy → khôi phục → **so md5**. Nay vòng đó là `git diff` + `git restore` (đã thử, §29.5).
+   `.gitignore` chặn: `.env`, `curl*.txt`, `*.har`, `*.log`, `.pi/`, `docs/.backup/`, `node_modules/`.
+   Đã kiểm trước khi commit: quét `aws-ds-access-token=`, `mbtc=`, `AKIA…`, private key = **0 hit thật**
+   (chỉ placeholder trong doc/test) và vault (`~/.quick-app2api`) **nằm ngoài repo**.
 2. **Phiên chết mỗi 12 giờ** ⇒ đây là **nhịp vận hành hằng ngày**, không phải sự cố. Với Google SSO còn
    sống thì chi phí ~10 giây và **tự động** (§29.1); khi SSO hết hạn mới cần mật khẩu/MFA.
 3. **Mọi nghiệm thu dựa trên 1 account `plus` trên 1 máy**, không CI, không môi trường thứ hai. Vì thế
@@ -1970,11 +1973,11 @@ Ngoài 3 dấu hiệu trên ⇒ **không sửa code**. Sửa doc thì được (
 | Tách `parseCookieExpiry` (cổng 401) vs `parseSessionCookieExpiry` (metadata) | 🟢 **GIỮ nguyên ranh giới** | Tách "dữ liệu điều khiển auth" khỏi "số hiển thị" là kỷ luật đúng. **Đừng gộp** kể cả khi trông trùng lặp |
 | `Handoff.md` | 🔴 **NGỪNG mở rộng** | 1882 dòng ⇒ mục đích "nhật ký review từng dòng" đã hoàn thành nhiệm vụ. Từ nay: chỉ §0 + §29 + mục mới khi có quyết định |
 
-### 29.5 Việc còn lại — đúng 2 dòng
+### 29.5 Việc còn lại — **đúng 1 việc tuỳ chọn**
 
 | # | Việc | Vì sao | Công |
 |---|---|---|---|
-| **1** | **`git init` + commit snapshot** | Không VCS là rủi ro thật duy nhất còn lại (§29.3-1). Làm **trước** mọi thay đổi khác | 5' |
+| ~~1~~ | ~~`git init` + commit snapshot~~ | ✅ **XONG 2026-12-10** — commit **`23bc2df`**, 133 file, nhánh `main`, identity `krkic`. Đã thử vòng lặp thay thế md5: sửa 1 file → `git diff --stat` (thấy đúng 1 dòng) → `git restore` → `git status` sạch. `.pi/` + `docs/.backup/` nằm trong ignored, vault **ngoài** repo | 5' |
 | 2 | Harness `node:vm` → `test/unit` | **Tuỳ chọn**: chỉ đáng khi sửa 1 trong 2 snippet tap. Lỗ *test* duy nhất, không phải lỗi tính năng | ~45' |
 
 **Đã bị loại khỏi backlog ở R42:** đo `context_window` · test account tier `free` · đào `chat_agent_id`
