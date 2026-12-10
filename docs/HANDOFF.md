@@ -2159,3 +2159,106 @@ Admin → Models → **test** từng model (cần `GATEWAY_ADMIN_PASSWORD`).
 4. Latency 3.3–4.8s/turn với prompt 1 dòng; `usage` trả về chỉ có `4` ở vế input (field khác tên so với
    OpenAI: `usage.model` là tier, `resolved_model_id` mới là model thật). Đừng đọc `usage.inputTokens` như
    `prompt_tokens` của OpenAI.
+
+---
+
+## 30. R43 — BUG UI THẬT: combobox "Search accounts" XOÁ TRANG (2026-12-10)
+
+> Operator báo: *"từ `quick-standard` chuyển qua options khác thì lại bị lỗi"*. Đây là **bug thật, tái hiện
+> được 100%**, và nguyên nhân là một dòng. Đáng ghi vì nó thuộc đúng họ lỗi của repo: **code có, đường dây
+> không nối**, và **không có test nào chạm DOM** ⇒ 275/275 test vẫn xanh.
+
+### 30.1 Triệu chứng (đo, không đoán)
+
+Đổi combobox `#account-test-model` trên trang Accounts ⇒ **toàn bộ nội dung trang biến thành chữ**:
+
+```
+#page-content.innerText = "[object HTMLDivElement],,[object HTMLElement],[object HTMLElement],…"
+select còn trong DOM: KHÔNG · #accounts-results: KHÔNG · banner #page-error: hidden (không phải lỗi API)
+```
+
+⇒ Không phải "lỗi mạng", không phải 401. Trang **bị stringify**.
+
+### 30.2 Nguyên nhân gốc (một dòng)
+
+```js
+// app.js:2805 — SAI
+function updateContent() {
+  const container = $('page-content');
+  if (container) container.replaceChildren(renderPage());
+}
+```
+
+`Element.replaceChildren()` nhận **node**, không nhận **array**. Mà `renderPage()` trả về kết quả của hàm
+trang, và **một nửa số hàm trang trả ARRAY**: `accountsPage()` (`return [ … ]`), `keysPage()`,
+`renderDiagnostics()`. Truyền array vào ⇒ bị `String(array)` ⇒ `"[object HTMLDivElement],…"` thành **một text
+node**, và mọi node thật bị bỏ.
+
+Đường render chính **không** dính lỗi vì nó đi qua `el('div', {…}, renderPage())`, mà `el()` có
+`children.flat(Infinity)` + bỏ `null`/`false`. Chỉ `updateContent()` đi tắt.
+
+**4 đường dẫn tới lỗi** (`grep updateContent`):
+| # | Nơi gọi | Trang bị phá |
+|---|---|---|
+| 1 | `#account-status` (combobox "All accounts / Enabled / Disabled / Sign-in needed") | Accounts |
+| 2 | `#account-test-model` (combobox model) ← **ca operator báo** | Accounts |
+| 3 | preset buttons trang **API keys** (cURL/Python/JavaScript/MCP) | Keys |
+| 4 | nút **Refresh** trang **Diagnostics** (`refreshDiagnostics` → `updateContent` khi route=diagnostics) | Diagnostics |
+
+### 30.3 Cách tái hiện **không cần mật khẩu admin** (recipe đáng giữ)
+
+Operator giữ `GATEWAY_ADMIN_PASSWORD`; `.env.example` không có gì để đoán. Cách đã dùng (script tạm, **đã
+xoá**):
+
+```
+1. copy ~/.quick-app2api/{credentials.json,state.json,sessions.enc.json,session.key} → ~/.quick-app2api-uitest
+2. GATEWAY_DATA_DIR=~/.quick-app2api-uitest GATEWAY_PORT=18992 GATEWAY_ADMIN_PASSWORD=uitest \
+   QUICK_TRANSPORT=synthetic node src/server.mjs        # gateway phụ, không chạm AWS
+3. launchChrome({ mode:'harvest', headless:false, startUrl:'http://127.0.0.1:18992/admin/' })
+4. qua CDP: điền #admin-password=uitest → requestSubmit() → goto #accounts
+5. đặt select.value + dispatchEvent(new Event('change',{bubbles:true})) → dump #page-content.innerText
+```
+
+⚠️ **Bẫy đã gặp:** Chrome giữ **HTTP cache** của `app.js` giữa các lần chạy cùng profile ⇒ sửa file mà test
+vẫn chạy code cũ. Phải `rm -rf ~/.chrome-uitest` trước mỗi lần, nếu không mutation test sẽ cho kết quả **sai
+theo hướng "đã sửa"**.
+
+### 30.4 Sửa (4 dòng, `src/admin-v2/app.js`)
+
+```js
+function updateContent() {
+  const container = $('page-content');
+  if (!container) return;
+  // replaceChildren() accepts NODES, never an array …
+  const nodes = [renderPage()].flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false);
+  container.replaceChildren(...nodes.map((n) => (n instanceof Node ? n : document.createTextNode(String(n)))));
+}
+```
+Dùng đúng luật của `el()` (flatten + bỏ `null`/`false`) nên **một chỗ sửa khoá cả 4 đường**.
+
+### 30.5 Mutation test (chạy thật, không mô tả)
+
+| Trạng thái | Accounts (combobox) | Diagnostics (Refresh) |
+|---|---|---|
+| **Bản cũ** (`replaceChildren(renderPage())`) | 🔴 `[object HTMLDivElement],…`, select mất | 🔴 `[object HTMLElement],…`, grid mất |
+| **Bản sửa** | 🟢 `selects: [account-status=, account-test-model=quick-pro]`, `.accounts-command` + `#accounts-results` còn | 🟢 `.pulse-grid` còn, không có `[object` |
+
+Kiểm thêm 2 đường còn lại trên bản sửa: `#account-status` → trang Accounts còn nguyên · preset trang Keys →
+còn nguyên. `npm run lint` OK · `npm test` **275/275**.
+
+### 30.6 Combobox đó **có nghĩa là gì** (câu hỏi của operator)
+
+`#account-test-model` **không phải filter tìm kiếm**. Nó là **model dùng cho nút "Test" của từng account**
+(Admin → Accounts → card → Test):
+
+- Gửi `POST /admin/api/accounts/:id/test` với body `{ model: S.testModel }` (`app.js:2382`) ⇒ server chạy **1
+  turn thật** trên account đó và trả `{model, sampleLength}`; kết quả ghi `modelStates[model].state =
+  verified|unverified` + `lastResolvedModelId`.
+- Nó **cũng đổi màu thanh Pool pulse**: `poolPulseGrid()` tô `var(--teal)` nếu
+  `a.modelStates?.[S.testModel]?.state === 'verified'`, ngược lại `var(--accent)` (app.js:352) ⇒ chọn model
+  nào thì thanh trên đầu trang phản ánh trạng thái verify **của model đó**.
+- Hai combobox cạnh nhau trong khu "Search accounts": `#account-status` = **filter** thật (All / Enabled /
+  Disabled / Sign-in needed); `#account-test-model` = **chọn model để test**, không lọc danh sách.
+
+**Việc nên làm khi mở băng:** đổi nhãn cho rõ (`Test model:`) + thêm `aria-label`, vì hiện tại nó nằm ngay
+cạnh ô search nên rất dễ bị đọc thành "filter theo model" — chính là điều operator vừa hiểu nhầm.

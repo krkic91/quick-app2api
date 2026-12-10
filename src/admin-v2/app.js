@@ -2802,7 +2802,14 @@ function renderPage() {
 
 function updateContent() {
   const container = $('page-content');
-  if (container) container.replaceChildren(renderPage());
+  if (!container) return;
+  // `replaceChildren()` accepts NODES, never an array. Half the page functions return an array
+  // (`accountsPage`, `keysPage`, `renderDiagnostics`), so passing `renderPage()` straight in
+  // stringified it: the panel turned into the literal text "[object HTMLDivElement],…".
+  // That is what made the Accounts comboboxes (and the Keys presets, and the Diagnostics refresh)
+  // wipe the page. Flatten with the same rule `el()` uses for its children, then append.
+  const nodes = [renderPage()].flat(Infinity).filter((node) => node !== null && node !== undefined && node !== false);
+  container.replaceChildren(...nodes.map((node) => (node instanceof Node ? node : document.createTextNode(String(node)))));
 }
 
 function render() {
