@@ -2262,3 +2262,55 @@ còn nguyên. `npm run lint` OK · `npm test` **275/275**.
 
 **Việc nên làm khi mở băng:** đổi nhãn cho rõ (`Test model:`) + thêm `aria-label`, vì hiện tại nó nằm ngay
 cạnh ô search nên rất dễ bị đọc thành "filter theo model" — chính là điều operator vừa hiểu nhầm.
+
+### 30.7 Review R43 (Neon/quick-pro) — refactor, và **bug thứ hai: 4/7 nav link chết**
+
+**Neon review bản vá đầu (5 điểm). Kết quả:**
+
+| # | Neon nói | Phán quyết | Đã làm |
+|---|---|---|---|
+| 1 | Fix đúng nhưng **logic bị nhân đôi** với `el()` ⇒ sẽ lệch nhau | ✅ **ĐÚNG** | Tách `toNodes(...children)` (value language: `Node | string | number | false|null|undefined` + array lồng) và `renderInto(container, ...children)`. `el()` nay dùng `node.append(...toNodes(children))`; `updateContent()` dùng `renderInto($('page-content'), renderPage())`. **Một** luật, **một** chỗ |
+| 2 | Grep mới chỉ `replaceChildren`; phải soi `append/prepend/replaceWith/before/after/appendChild/insertBefore`, mọi nhánh `return` của `accountResults()`, và `innerHTML`/`textContent` gán node | ✅ **ĐÚNG — đã audit, kết quả sạch** | `.append(` toàn bộ là node/string; `accountResults()` **cả 2 nhánh** đều `return el(...)`; `innerHTML/textContent` chỉ gán string. Không tìm thấy ca thứ 2 ngoài `updateContent` |
+| 3 | Nên cấm thẳng API native bằng lint (`no-restricted-syntax`) | 🟡 **ĐÚNG về ý, KHÔNG làm được** | Dự án **zero-dependency** (`package.json` không có devDependency) ⇒ không có eslint; đã ghi lý do + dùng `renderInto()` làm **đường duy nhất được phép** (comment ghi rõ trong code) |
+| 4 | `String(non-node)` sẽ in `0`/`true`/`[object Object]` ⇒ nên `throw` hoặc `console.error` | ✅ **ĐÚNG** | `toNodes` chỉ nhận `Node|string|number`; còn lại **drop + `console.error('[admin-ui] non-renderable child dropped:')`**. Chọn `console.error` thay vì `throw` **có chủ ý**: console admin 1 người dùng, trắng trang vì một child hỏng còn tệ hơn một dòng đỏ trong DevTools |
+| 5 | Phải có DOM test (jsdom/happy-dom) hoặc nói thẳng là không test được | 🟡 **ĐÚNG — chưa làm** | Thêm dependency là đổi bản chất dự án. Ghi thành **việc mở băng #1**: test DOM tối thiểu assert `#page-content.textContent` không chứa `"[object "` cho từng route. Smoke CDP đã dùng thì giữ làm script chạy tay |
+| + | `updateContent` làm mất **focus** của select vừa đổi | ✅ **ĐÚNG — đã sửa** | `updateContent({ focusId })` + 2 combobox truyền id của chính nó. Đo lại: `document.activeElement.id` = `account-test-model` / `account-status` sau khi đổi |
+| + | `updateContent` không cập nhật attribute của `main`/`#page-content` ⇒ có thể lệch | ⚪ **không áp dụng** | `updateContent` chỉ chạy khi **route không đổi** (route đổi thì `goto()`→`render()`). `data-page`/`aria-busy` giữ nguyên là đúng |
+
+**🔴 Bug thứ hai phát hiện khi verify (nặng hơn bug operator báo): 4/7 nav link KHÔNG hoạt động.**
+`ROUTES = [overview, accounts, sessions, models, requests, keys, settings]` (nav render đủ 7), nhưng
+`goto()` và handler `hashchange` đều **gate bằng `DESCRIPTIONS[route]`**, và `DESCRIPTIONS` chỉ có **5** key
+(thiếu `overview`/`sessions`/`models`/`requests`) ⇒ click vào 4 mục đó **không làm gì**, trang vẫn là Accounts.
+Map tiêu đề `#page-title` cũng thiếu 4 route ⇒ nếu vào được thì tiêu đề là `undefined`.
+
+Đo trước khi sửa (click từng nav link, đọc `#page-title` + `#page-content`):
+
+```
+overview  → title "Accounts"  hash #overview   head "Live upstream: AWS Quick WebSocket proto…"   ← SAI
+sessions  → title "Accounts"  hash #sessions   head "Live upstream: …"                            ← SAI
+models    → title "Accounts"  hash #models     head "Live upstream: …"                            ← SAI
+requests  → title "Accounts"  hash #requests   head "Live upstream: …"                            ← SAI
+keys/settings/playground/diagnostics → đúng
+```
+
+Sau khi thêm 4 mô tả + 4 tiêu đề: **9/9 route đúng** (`Overview · Accounts · Sessions · Models · Requests ·
+API keys · Settings · Playground · Diagnostics`), nội dung mỗi trang khác nhau đúng như doc §0.1 tuyên bố.
+
+**Mutation test cho bản vá routing:** bỏ lại key `overview` → link Overview chết lại đúng như cũ; khôi phục →
+sống. Đã chạy, không mô tả.
+
+**Verify lại 4 caller của `updateContent` sau refactor (Chrome thật, gateway phụ 18992):**
+
+| Caller | Kết quả |
+|---|---|
+| `#account-test-model` (ca operator) | 🟢 `literal:false`, select còn (`quick-pro`), `.accounts-command`+`#accounts-results` còn, **focus giữ ở select** |
+| `#account-status` | 🟢 như trên, focus giữ ở `account-status` |
+| preset **Overview** (5 tab) | 🟢 5 tab render, click `python` → `aria-pressed=python`, snippet đổi sang code Python, không `[object` |
+| **Refresh** trang Diagnostics | 🟢 `.pulse-grid` còn, không `[object` |
+
+`npm run lint` OK (75 file) · `npm test` **275/275** · không còn file tạm, gateway phụ đã tắt, `git status` sạch.
+
+**Bài học (lần thứ 9 của họ này):** bug operator báo chỉ là **triệu chứng dễ thấy nhất** của một lớp lỗi —
+"object/array đi vào API DOM native". Cả hai bug (stringify array; allow-list thiếu key) đều **im lặng**:
+không exception, không banner, test xanh. Cách duy nhất bắt được là **lái UI thật rồi đọc DOM**, đúng như
+Neon nói ở điểm 5.

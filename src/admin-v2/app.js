@@ -7,6 +7,32 @@
 
 const $ = (id) => document.getElementById(id);
 
+/**
+ * The value language this console renders: `Node | string | number | false | null | undefined`,
+ * plus arbitrarily nested arrays of those. `false`/`null`/`undefined` are skipped so the common
+ * `condition && el(...)` idiom works.
+ *
+ * Everything else is a call-site bug. It used to be stringified, which is how the Accounts page
+ * turned into the literal text "[object HTMLDivElement],…" when a page function's array was handed
+ * to `Element.replaceChildren()` (HANDOFF §30). Now it is dropped and reported instead of rendered.
+ */
+function toNodes(...children) {
+  const out = [];
+  for (const child of children.flat(Infinity)) {
+    if (child === false || child === null || child === undefined) continue;
+    if (child instanceof Node) out.push(child);
+    else if (typeof child === 'string' || typeof child === 'number') out.push(document.createTextNode(String(child)));
+    else console.error('[admin-ui] non-renderable child dropped:', child);
+  }
+  return out;
+}
+
+/** The only sanctioned way to replace a container's children. `replaceChildren()` takes nodes, never arrays. */
+function renderInto(container, ...children) {
+  if (!container) return;
+  container.replaceChildren(...toNodes(children));
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -16,11 +42,7 @@ function el(tag, attrs = {}, ...children) {
     else if (key === 'class') node.className = value;
     else node.setAttribute(key, value === true ? '' : String(value));
   }
-  for (const child of children.flat(Infinity)) {
-    if (child !== false && child !== null && child !== undefined) {
-      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
-    }
-  }
+  node.append(...toNodes(children));
   return node;
 }
 
@@ -165,8 +187,19 @@ const S = {
 const MODELS = ['quick-standard', 'quick-pro', 'quick-research'];
 const ROUTES = ['overview', 'accounts', 'sessions', 'models', 'requests', 'keys', 'settings'];
 
+/**
+ * Route descriptions. This object is ALSO the router's allow-list: `goto()` and the `hashchange`
+ * handler both refuse a route that has no entry here, so a missing key silently makes a nav link
+ * dead. It had no entries for `overview`/`sessions`/`models`/`requests` while `ROUTES` listed all
+ * seven, which is why four of the seven nav links rendered the Accounts page (HANDOFF §30.7).
+ * Anything added to `ROUTES` must be added here too — and to the title map in `render()`.
+ */
 const DESCRIPTIONS = {
+  overview: 'Pool pulse, transport mode and a client quick-start — the first screen after sign-in.',
   accounts: 'Manage the AWS Quick account pool: admin switch, auth grant, read-only tier snapshot and per-model verification.',
+  sessions: 'Sealed browser sessions per account: cookie/wsUrl presence, expiry and keeper actions.',
+  models: 'Canonical models, the upstream id AWS actually served, and per-account verification state.',
+  requests: 'Metadata-only request journal: no prompts, responses or credentials are retained.',
   keys: 'Bearer keys authenticate /v1/* and /mcp client requests. Admin cookies never work there.',
   settings: 'Bounded gateway settings. Unknown keys and continuation: true are rejected before anything is written.',
   playground: 'Send one direct provider request. The UI caps input at 32,000 characters.',
@@ -949,9 +982,9 @@ function accountsPage() {
           ['enabled', 'Enabled'],
           ['disabled', 'Disabled'],
           ['login_required', 'Sign-in needed'],
-        ], S.accountStatus, (value) => { S.accountStatus = value; updateContent(); }),
+        ], S.accountStatus, (value) => { S.accountStatus = value; updateContent({ focusId: 'account-status' }); }),
         select('account-test-model', MODELS.map((m) => [m, m]), S.testModel,
-          (value) => { S.testModel = value; updateContent(); }),
+          (value) => { S.testModel = value; updateContent({ focusId: 'account-test-model' }); }),
         // Review R18-E: sessionless records can never serve a turn; offer a preview-then-confirm purge.
         btn('Dọn account thiếu phiên', () => openSessionlessCleanup(), { class: 'compact quiet', id: 'cleanup-sessionless' }))),
     el('div', { id: 'accounts-results' }, accountResults()),
@@ -2800,16 +2833,14 @@ function renderPage() {
   return renderDiagnostics();
 }
 
-function updateContent() {
-  const container = $('page-content');
-  if (!container) return;
-  // `replaceChildren()` accepts NODES, never an array. Half the page functions return an array
-  // (`accountsPage`, `keysPage`, `renderDiagnostics`), so passing `renderPage()` straight in
-  // stringified it: the panel turned into the literal text "[object HTMLDivElement],…".
-  // That is what made the Accounts comboboxes (and the Keys presets, and the Diagnostics refresh)
-  // wipe the page. Flatten with the same rule `el()` uses for its children, then append.
-  const nodes = [renderPage()].flat(Infinity).filter((node) => node !== null && node !== undefined && node !== false);
-  container.replaceChildren(...nodes.map((node) => (node instanceof Node ? node : document.createTextNode(String(node)))));
+/**
+ * Re-render the current page in place. Optional `focusId` restores focus after the rebuild — the
+ * combobox that triggered the change is destroyed by it, so without this the operator has to click
+ * a second time to keep going.
+ */
+function updateContent({ focusId = null } = {}) {
+  renderInto($('page-content'), renderPage());
+  if (focusId) $(focusId)?.focus?.();
 }
 
 function render() {
@@ -2829,7 +2860,9 @@ function render() {
   const main = el('main', { id: 'main', class: 'main', tabindex: '-1' },
     el('div', { class: 'page-heading' },
       el('div', {}, el('h1', { id: 'page-title', tabindex: '-1' }, {
-        accounts: 'Accounts', keys: 'API keys', settings: 'Settings', playground: 'Playground', diagnostics: 'Diagnostics',
+        overview: 'Overview', accounts: 'Accounts', sessions: 'Sessions', models: 'Models',
+        requests: 'Requests', keys: 'API keys', settings: 'Settings', playground: 'Playground',
+        diagnostics: 'Diagnostics',
       }[S.route]), el('p', {}, DESCRIPTIONS[S.route])),
       el('div', { class: 'actions' }, routeActions())),
     el('div', { id: 'page-error', hidden: !S.error, role: 'alert', class: 'notice rose page-error' },
