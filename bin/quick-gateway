@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import https from 'node:https';
+import readline from 'node:readline';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isLoopbackHost } from '../src/gateway/security.mjs';
+
+const MAX_STDIO_CONCURRENCY = 8;
+
+function parseGatewayUrl(raw) {
+  const parsed = new URL(raw || 'http://127.0.0.1:18990');
+  if (parsed.protocol !== 'https:' && !isLoopbackHost(parsed.hostname)) {
+    throw new Error(
+      `Refusing insecure HTTP connection to non-loopback host (${parsed.hostname}). Use HTTPS for remote gateways.`
+    );
+  }
+  return parsed;
+}
+
+function httpJson(url, { method = 'GET', headers = {}, body = null, signal = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const mod = url.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      url,
+      { method, headers, signal },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+async function runStatus() {
+  const baseUrl = parseGatewayUrl(process.env.QUICK_GATEWAY_URL ?? 'http://127.0.0.1:18990');
+  const health = await httpJson(new URL('/health', baseUrl));
+  const ready = await httpJson(new URL('/ready', baseUrl));
+  console.log(JSON.stringify({
+    gatewayUrl: baseUrl.origin,
+    health: { status: health.status, body: JSON.parse(health.text || '{}') },
+    ready: { status: ready.status, body: JSON.parse(ready.text || '{}') },
+  }, null, 2));
+}
+
+async function runDoctor() {
+  const dataDir = process.env.GATEWAY_DATA_DIR ?? null;
+  const checks = {
+    nodeVersion: process.version,
+    nodeSupported: Number(process.versions.node.split('.')[0]) >= 22,
+    platform: process.platform,
+    dataDir,
+    dataDirStatus: 'not-configured',
+  };
+  if (dataDir) {
+    try {
+      const st = await fs.lstat(path.resolve(dataDir));
+      checks.dataDirStatus = st.isSymbolicLink() ? 'UNSAFE_SYMLINK' : (st.isDirectory() ? 'ok' : 'NOT_DIRECTORY');
+    } catch (err) {
+      checks.dataDirStatus = err.code === 'ENOENT' ? 'will-create-on-start' : `error:${err.code}`;
+    }
+  }
+  console.log(JSON.stringify(checks, null, 2));
+}
+
+/**
+ * Bounded stdio-to-HTTP MCP bridge (`quick-gateway mcp`).
+ * - Enforces HTTPS for non-loopback QUICK_GATEWAY_URL.
+ * - Bounds concurrency to 8 in-flight requests.
+ * - Translates MCP `notifications/cancelled` into HTTP AbortController cancellation.
+ */
+export async function runStdioMcpBridge({
+  gatewayUrl = process.env.QUICK_GATEWAY_URL ?? 'http://127.0.0.1:18990',
+  apiKey = process.env.QUICK_GATEWAY_API_KEY ?? '',
+  input = process.stdin,
+  output = process.stdout,
+} = {}) {
+  const base = parseGatewayUrl(gatewayUrl);
+  const endpoint = new URL('/mcp', base);
+  const inFlight = new Map();
+  const pendingTasks = new Set();
+  let activeCount = 0;
+  const queue = [];
+
+  const writeLine = (obj) => {
+    output.write(`${JSON.stringify(obj)}\n`);
+  };
+
+  const pump = () => {
+    while (activeCount < MAX_STDIO_CONCURRENCY && queue.length > 0) {
+      const { run, resolveDone } = queue.shift();
+      activeCount += 1;
+      run().finally(() => {
+        activeCount -= 1;
+        resolveDone();
+        pump();
+      });
+    }
+  };
+
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let rpc;
+    try {
+      rpc = JSON.parse(trimmed);
+    } catch {
+      writeLine({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+      continue;
+    }
+
+    // Cancel matching in-flight upstream HTTP call
+    if (rpc.method === 'notifications/cancelled' && rpc.params?.requestId !== undefined) {
+      const ctrl = inFlight.get(rpc.params.requestId);
+      if (ctrl) ctrl.abort();
+      continue;
+    }
+
+    const reqId = rpc.id;
+    let resolveDone;
+    const donePromise = new Promise((r) => { resolveDone = r; });
+    pendingTasks.add(donePromise);
+    donePromise.finally(() => pendingTasks.delete(donePromise));
+
+    queue.push({
+      resolveDone,
+      run: async () => {
+        const ctrl = new AbortController();
+        if (reqId !== undefined) inFlight.set(reqId, ctrl);
+        try {
+          const headers = {
+            'content-type': 'application/json',
+            'mcp-protocol-version': '2025-06-18',
+            ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+          };
+          const res = await httpJson(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(rpc),
+            signal: ctrl.signal,
+          });
+          if (res.status === 202 || !res.text.trim()) return;
+          output.write(`${res.text.trim()}\n`);
+        } catch (err) {
+          if (reqId !== undefined && !ctrl.signal.aborted) {
+            writeLine({
+              jsonrpc: '2.0',
+              id: reqId,
+              error: { code: -32000, message: err?.message ?? 'Bridge request failed' },
+            });
+          }
+        } finally {
+          if (reqId !== undefined) inFlight.delete(reqId);
+        }
+      },
+    });
+    pump();
+  }
+
+  // Drain all queued and in-flight requests cleanly before exiting on stdin EOF
+  while (pendingTasks.size > 0) {
+    await Promise.allSettled(Array.from(pendingTasks));
+  }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const cmd = process.argv[2] ?? 'help';
+  if (cmd === 'start') {
+    const { startCliServer } = await import('../src/server.mjs');
+    await startCliServer();
+  } else if (cmd === 'status') {
+    await runStatus();
+  } else if (cmd === 'doctor') {
+    await runDoctor();
+  } else if (cmd === 'mcp') {
+    await runStdioMcpBridge();
+  } else {
+    console.log('Usage: quick-gateway <start|status|doctor|mcp>');
+  }
+}

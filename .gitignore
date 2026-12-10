@@ -1,0 +1,41 @@
+# ---------------------------------------------------------------------------
+# quick-app2api — what must NEVER be committed (HANDOFF §29.5, R42)
+# Rule of thumb: anything that is *this machine's state* or that can carry a
+# cookie/token. The vault lives OUTSIDE the repo (~/.quick-app2api), but these
+# patterns are the tripwire if someone ever copies one in.
+# ---------------------------------------------------------------------------
+
+# Secrets: real env, cURL captures (they carry `Cookie` + `mbtc`), HAR traces
+.env
+.env.local
+.env.*.local
+curl*.txt
+cookies.txt
+*.har
+
+# pi / agent session + workflow state (machine-local, not project source)
+.pi/
+
+# Logs and runtime output
+*.log
+*.log.[0-9]*
+*.pid
+
+# Dependency dirs — the project is zero-dependency by design (package.json has
+# none); listed so a stray `npm i <pkg>` never lands in history
+node_modules/
+
+# Local archaeology: timestamped doc snapshots. history lives in docs/HANDOFF_OLD.md
+docs/.backup/
+*.bak
+
+# OS / editor junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.swp
+*~
+
+# Test / coverage output
+coverage/
+*.lcov

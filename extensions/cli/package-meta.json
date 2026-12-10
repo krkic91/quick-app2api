@@ -1,0 +1,9 @@
+{
+  "name": "quick-app-cli",
+  "version": "0.2.0",
+  "type": "module",
+  "main": "./cli.js",
+  "bin": { "quick-app": "./cli.js" },
+  "engines": { "node": ">=22.0.0" },
+  "dependencies": {}
+}

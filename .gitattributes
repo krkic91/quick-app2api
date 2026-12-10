@@ -1,0 +1,9 @@
+# Normalise line endings in the repository (Windows checkout, LF storage).
+# Without this, git prints "LF will be replaced by CRLF" on every add and the
+# first commit is noise. Content is unchanged by this file.
+* text=auto
+
+# Keep committed artefacts byte-identical where the repo compares them (the UI
+# parity check uses MD5 — see HANDOFF §3.3).
+*.css -text
+*.md text

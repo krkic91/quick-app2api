@@ -1,0 +1,44 @@
+{
+  "name": "quick-app2api",
+  "version": "0.2.0",
+  "description": "Zero-dependency multi-account OpenAI-compatible & MCP gateway + standalone extensions for AWS Quick (quick.aws.com).",
+  "private": true,
+  "type": "module",
+  "main": "src/server.mjs",
+  "bin": {
+    "quick-gateway": "bin/quick-gateway"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node scripts/start-all.mjs",
+    "gateway": "node src/server.mjs",
+    "status": "node bin/quick-gateway status",
+    "doctor": "node bin/quick-gateway doctor",
+    "lint": "node scripts/check-syntax.mjs && node scripts/check-dead-imports.mjs",
+    "lint:syntax": "node scripts/check-syntax.mjs",
+    "lint:imports": "node scripts/check-dead-imports.mjs",
+    "test": "node --import ./scripts/offline-contract-network-guard.mjs --test \"test/**/*.test.mjs\"",
+    "test:extensions": "node scripts/check-extensions.mjs",
+    "test:prerelease": "npm run lint && npm test && npm run test:extensions",
+    "phase0:har": "node scripts/har-sanitize.mjs",
+    "phase0:classify": "node scripts/phase0-classify.mjs",
+    "phase0:emit-profile": "node scripts/phase0-emit-profile.mjs",
+    "phase0:hosts": "node scripts/har-sanitize.mjs --list-hosts",
+    "phase0:har:all": "node scripts/har-sanitize.mjs --all-hosts",
+    "phase0:ws": "node scripts/phase0-ws.mjs",
+    "live:accept": "node scripts/live-acceptance.mjs",
+    "live:mbtc": "node scripts/mbtc-from-cdp.mjs",
+    "phase0:mbtc": "node scripts/mbtc-scan.mjs",
+    "phase0:ws-audit": "node scripts/ws-handshake-audit.mjs",
+    "live:import": "node scripts/live-import.mjs",
+    "live:bind": "node scripts/live-bind.mjs",
+    "keeper": "node scripts/keeper.mjs",
+    "keeper:armed": "node scripts/keeper-armed.mjs",
+    "keeper:init": "node scripts/keeper-init.mjs",
+    "mcp:smoke": "node scripts/mcp-smoke.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
