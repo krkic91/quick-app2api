@@ -1517,6 +1517,14 @@ button.terms-help {
   max-height: 146px;
 }
 
+/* Scroll lock while the drawer is open. `app.js` already toggles `body.drawer-open`
+   (openAccountDrawer / closeAccountDrawer) but no rule consumed it, so the page behind the
+   slide-over still scrolled. `scrollbar-gutter` keeps the scrollbar space reserved, otherwise
+   the layout jumps a few pixels when the class is added/removed.
+   Only one place removes the class (`closeAccountDrawer`), so it cannot get stuck. */
+html { scrollbar-gutter: stable; }
+body.drawer-open { overflow: hidden; }
+
 /* Slide-Over Account Detail Drawer */
 .drawer-backdrop {
   position: fixed;

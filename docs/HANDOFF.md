@@ -113,7 +113,8 @@
 | Model attribution | strict-thiếu-map ⇒ **chết lúc boot** với message actionable (§18.1); so sánh theo **alias target** (`quick-research`→`quick-pro`) nên strict không giết oan request alias (§27.6) |
 | **Model → `agent_mode`** | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→`smart` (alias). Đo thật: 3 tier = **haiku/sonnet/opus**, AWS echo `usage.model`; override `QUICK_AGENT_MODE_MAP`; `/v1/models` in `agent_mode`+`alias_of` (§27.6) |
 | Requests page | **metadata-only** ring buffer (không lưu prompt; whitelist field, có test chứng minh) |
-| Giao diện | `styles.css` **MD5-identical** với `gemini-app2api`; 106/106 class có style |
+| Giao diện | `styles.css` là **subset** của `gemini-app2api` (thiếu đúng 9 dòng `.oauth-manual-*` — tính năng quick không có). ⚠️ Câu cũ "MD5-identical / 106/106 class" **SAI**, đính chính + số đo ở **§29.7** |
+| Extensions | `npm run test:extensions` chỉ kiểm: `package-meta.json` có `type:"module"`, 0 dependency, **entry file tồn tại** — **không chạy** extension nào. "5 extension PASS" = *entry-only*; quick **không có** test extension (gemini có 10 file). Xem **§29.7** |
 | Account dummy | **không còn** — chỉ seed `synthetic-acc-1` khi chạy ephemeral (`GATEWAY_DATA_DIR=none`) |
 | **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. `git init` **đã làm** (`23bc2df`); còn 1 việc tuỳ chọn (§29.5) |
 
@@ -1996,3 +1997,53 @@ phán quyết R42: ghi chú thay vì đổi hành vi).
 
 Được ghi lại vì các kết luận này **đã bị bác bỏ/đồng ý bằng lập luận + phép đo**, không phải bằng uy tín —
 đúng quy ước của file này.
+
+---
+
+### 29.7 Đối chiếu Admin UI với `gemini-app2api` (2026-12-10) — 3 nguồn review, và 3 chỗ **tôi** sai
+
+> Cách làm: đo bằng script (2 repo cùng máy), rồi đưa Neon và **quick-pro** (qua gateway của chính dự án —
+> dogfood) phán quyết độc lập. Script đo là tạm, đã xoá; số liệu nằm ở đây.
+> **Bài học lặp lại lần thứ 7:** cả hai reviewer đều đúng ở chỗ tôi tưởng mình đúng.
+
+**Số đo:**
+
+| | gemini-app2api | quick-app2api |
+|---|---|---|
+| `index.html` | 22 dòng | 29 (thêm `keeper-dialog` + `keeper-blocked-dialog`) |
+| `app.js` | 2374 dòng · 220 hàm | 2990 dòng · 110 hàm |
+| Phân phối độ dài hàm | p50 **7** · p90 **32** · max **86** · **0** hàm ≥150 | p50 **20** · p90 **77** · max **357** · **5** hàm ≥150 · 2 ≥250 |
+| Hàm dài nhất | `renderAccountDrawer` 86 | `keeperWaitForSession` **357**, `openAddAccountDialog` 255, `loadSessionStatus` 219 |
+| `styles.css` | 2692 dòng · 259 class | 2683 dòng · 256 class (diff: 9 dòng `.oauth-manual-*`) |
+| Class dùng / không dùng | 238 / 5 (`compact-*`, `drawer-model-telemetry`…) | **124 / 136 (53%)** — chỉ ~30 thuộc tính năng gemini-only |
+| Test DOM | 16 spec Playwright | **0** |
+
+**Bảng phán quyết (ai đúng):**
+
+| # | Tuyên bố | Phán quyết | Bằng chứng |
+|---|---|---|---|
+| 1 | `styles.css` **MD5-identical** (doc quick tự khẳng định) | 🔴 **DOC SAI** | `9bb5fb2d…` vs `1d71998a…`; khác đúng 9 dòng `.oauth-manual-callback/.oauth-manual-body/.oauth-callback-row` — tính năng quick **không dùng** (grep = 0). Đã sửa §0.1 |
+| 2 | "skip-link chết" (Neon) | ⚪ **Neon SAI** | `.skip` + **`.skip:focus{top:8px}`** có đủ (styles.css:366); đích `#main` **có thật** và có `tabindex="-1"` ở cả 2 view (app.js:327, 2822) ⇒ hoạt động thuần CSS/HTML. *(quick-pro đúng khi đòi kiểm đích — nay đã kiểm.)* Ghi chú: `id="main"` **trùng ở 2 view** (loại trừ nhau, nhưng nếu cùng mount là sai) |
+| 3 | "chỉ 1 handler Escape ⇒ đóng nhầm lớp" (Neon) | 🟡 **Neon SAI một phần, quick-pro ĐÚNG** | Handler toàn cục chỉ `closeAccountDrawer()`; 2 dialog dùng native `cancel` + `preventDefault` + `close()` + guard `isCurrent()`/`AbortSignal` (R16-A/R17-3). **Nhưng** Esc vẫn bắn `keydown` lên `document` ⇒ đóng **cả** drawer phía sau, và **không hề có** backdrop-click handler ⇒ comment *"Esc/backdrop behave exactly like Close"* **nói quá** |
+| 4 | "+26% dòng nhưng nửa số hàm ⇒ God-function" (Neon) | 🟢 **Kết luận ĐÚNG, cách chứng minh SAI** | Trung bình dòng/hàm là metric vô nghĩa (tôi đo 10.3→23.9 = 2.3×, Neon 13.6→40.4 = 3×, **cả hai sai**). Phân phối mới là bằng chứng: quick có **5 hàm ≥150 dòng, max 357**; gemini **0** |
+| 5 | "hơn nửa CSS chết do bê nguyên" (Neon) | 🟢 **ĐÚNG** | 136/256 = 53%. Cách chia nhóm của tôi (~30 thuộc tính năng gemini, ~106 chết thật) **không bác bỏ** "bê nguyên" — quick-pro đúng: cả 136 đều đến từ file bê sang. Grep tĩnh bỏ sót class dựng động, nhưng chỉ có **7** template `class:`…`${}` nên sai số nhỏ |
+| 6 | Đổi asset `/admin/styles.css` → `./styles.css` (Neon khuyến nghị, **tôi đã đồng ý**) | 🔴 **CẢ HAI SAI** | Server phục vụ **đúng** `/admin` (không trailing slash, **không** redirect — `server.mjs:65`). `./styles.css` resolve thành `/styles.css` ⇒ **404** ⇒ sửa theo Neon là **tự tay làm sập console**. quick-pro cảnh báo đúng. Muốn relative thì phải thêm redirect `/admin` → `/admin/` **trước** (2 dòng `server.mjs`, không làm khi đóng băng) |
+| 7 | `body.drawer-open` toggle chết (Neon) | 🟢 **ĐÚNG** | app.js:2724/2419 toggle, **không CSS nào** định nghĩa (cả 2 repo) ⇒ không scroll lock |
+| 8 | Esc trong keeper dialog **giữ run** là đúng? | 🟢 **ĐÚNG, có điều kiện** | Tiêu chí (quick-pro): Esc rẻ/dễ bấm nhầm nên **không bao giờ** gây tác dụng không đảo ngược; kill Chrome phải là nút riêng. Điều kiện "run vẫn thấy và mở lại được" — đã có `keeper-run-banner` (R17-3: `pagehide` không kill Chrome) |
+
+**Đã sửa ở lượt này (`styles.css`, 2 dòng + comment):**
+```css
+html { scrollbar-gutter: stable; }        /* không nhảy layout khi scrollbar biến mất */
+body.drawer-open { overflow: hidden; }    /* nối dây cho toggle đã có sẵn trong app.js */
+```
+Chỉ **một** chỗ gỡ class (`closeAccountDrawer`) ⇒ không thể kẹt scroll lock.
+
+**Giới hạn đã biết — KHÔNG sửa khi đóng băng (ghi kèm patch nếu cần):**
+- Esc khi dialog modal đang mở cũng đóng drawer phía sau ⇒ `closeAccountDrawer({restoreFocus})` có thể trả focus về card **sau** modal. Patch 1 dòng: `if (document.querySelector('dialog[open]')) return;` trong handler `keydown` (app.js:2986).
+- Không có backdrop-click để đóng dialog (comment nói có).
+- `id="main"` trùng ở 2 view.
+- 136/256 class CSS không dùng + 5 hàm ≥150 dòng trong `app.js`: dọn/refactor cần **DOM test trước** — đây là món đáng mượn từ gemini (Playwright) hơn là mượn tính năng.
+- Không có `export-diagnostics` / `export-requests` / `localStorage` cho filter ⇒ F5 mất filter, và tự debug phải copy tay.
+- **Extensions:** `test:extensions` chỉ kiểm `package-meta.json` + entry file tồn tại, **không chạy** extension. "5 extension PASS" = *entry-only*; quick **không có** test extension nào (gemini có 10 file `*-extension.test.mjs` / `*-package-build.test.mjs`).
+
+**Quan sát vận hành phát sinh (đáng nhớ):** một request `quick-pro` fail `UPSTREAM_SESSION_EXPIRED` **không phải vì phiên `ai.usage` chết** — pool chọn `acc_1094cfbec688` (alphajump, cookie `signed_in` nhưng đã cũ từ 2026-12-08) vì nó có `lastUsedAt` cũ nhất; AWS trả 302. Sau đó gateway ghi `authState: reauth_required`, keeper auto_refresh đúng và báo `SESSION_COOKIE_MISSING` (profile không còn Google SSO), và **request lần hai đi đúng account sống** ⇒ `isAccountEligible` (state.mjs:212) loại `reauth_required` nên hệ thống **tự lành sau 1 request**. Giá phải trả: **1 request hỏng mỗi account chết chưa bị đánh dấu**. Máy này hiện có **4 account** trong `state.json` (2 account còn lại `acc_d7623d5b9cd7`, `acc_dc68f3bce1c7` là **sót lại từ đợt verify R36**, đang `signed_in` nhưng chưa xác nhận tier) ⇒ nên tắt/xoá 2 account đó trong Admin → Accounts, nếu không mỗi cái sẽ đốt 1 request.
