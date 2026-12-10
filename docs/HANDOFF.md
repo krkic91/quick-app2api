@@ -126,14 +126,19 @@ gateway   : npm start · http://127.0.0.1:18990 (health 200) — npm start nay c
             và phiên đã harvest lại 02:33Z ⇒ `sessionExpiresAt` có thật. Ghi chú cũ (process bản cũ) giữ ở
             §27.5 làm lịch sử: lúc đó `sessionExpiresAt` null **không phải bug code**, chỉ là process cũ.
 data dir  : C:\Users\ciKrk\.quick-app2api
-accounts  : 2 · `alphajump` (`acc_1094cfbec688`) + `ai.usage` (`acc_28bb7386cd64`)
-            alphajump: phiên CHẾT từ 2026-12-08, profile KHÔNG còn Google SSO ⇒ phải đăng nhập tay
-            ai.usage : phiên harvest **2026-12-10T02:33Z** (mode `cdp-clean`, Google SSO còn sống ⇒ bấm
-                       "Sign in" là AWS tự mint, KHÔNG cần mật khẩu/MFA) · 10 cookie · wsUrl fresh
-                       hạn cookie `aws-ds-access-token` = **2026-12-10T14:33:28.699Z** (12.0h) ⇒ **sau mốc này
-                       mọi turn sẽ 401** cho tới khi harvest lại. 1 turn thật PASS 02:34Z.
-vault     : 2 bản ghi · ai.usage: 10 cookie + wsUrl · **sessionExpiresAt = 1796913208699** (còn 11.99h;
-            `expiresAt` vẫn null — header `Cookie:` không mang attribute, đúng §26.3) · alpha: null
+accounts  : **4** (đo lại 2026-12-10T08:35Z — con số "2" trước đây là SAI, xem §29.8)
+            `alphajump` acc_1094cfbec688 · upstream 412913209427 · `plus` confirmed · KHÔNG Google SSO
+                        phiên chết 2026-12-08 đã hồi sinh 08:08Z bằng `seed` (không mật khẩu: AWS directory
+                        session 30 ngày tự mint) — §29.8
+            `ai.usage`  acc_28bb7386cd64 · `plus` confirmed · có Google SSO (12)
+            `legend961` acc_d7623d5b9cd7 · upstream 627634207349 · tier unknown · có Google SSO (12)
+            `hn96`      acc_dc68f3bce1c7 · upstream 139625714546 · tier unknown · có Google SSO (12)
+            ⚠️ `legend961`/`hn96` do **OPERATOR tự thêm**, KHÔNG phải "sót lại từ đợt verify R36"
+               (doc cũ và tôi đều suy đoán sai từ giờ tạo — §29.8). Profile cả 2 còn Google SSO.
+vault     : 4 bản ghi, cả 4 `hasWsUrl:true`. Hạn phiên đo 2026-12-10T08:35Z:
+            alphajump 20:08:37Z (11.56h) · ai.usage 14:33:28Z (5.98h) ·
+            legend961 20:32:54Z (11.97h) · hn96 20:34:08Z (11.99h)
+            `expiresAt` vẫn `null` ở cả 4 — header `Cookie:` không mang attribute, đúng §26.3
 ttl-events: 2 dòng (bằng chứng R32), md5 c5d4f817… — KHÔNG xoá, ghi đang TẮT từ V5
 API keys  : key_59c04db2666f7a0a ("Client key", reveal được)
 transport : `quick-live` · live turn thật PASS 2026-12-07: chat non-stream, SSE + `include_usage`,
@@ -1414,7 +1419,12 @@ mà codec không bao giờ set); `QuickLiveConversationApi.createThread()` **ret
 ```
 account 0 · tier plus · confirmed     : quick-standard/pro/research → lastResolvedModelId us.anthropic.claude-opus-5-5
 account 1 · tier plus · confirmed     : cả 3 → us.anthropic.claude-opus-5-5
-account 2,3 · tier unknown · unconfirmed : cả 3 → (none)   ← tài khoản sót lại từ đợt verify R36 (§24.1-1)
+account 2,3 · tier unknown · unconfirmed : cả 3 → (none)   ← ⚠️ [ĐÍNH CHÍNH §29.8] đây KHÔNG phải
+                                                            "sót lại từ verify R36": operator tự thêm
+                                                            `legend961` + `hn96` (upstream 627634207349 /
+                                                            139625714546). Giờ tạo 17:50/18:02Z chỉ TRÙNG
+                                                            cửa sổ §23.5 — account bị chặn ở §23.5 là
+                                                            `acc_3c6a58d19cc2`, id KHÁC và đã không còn.
 ```
 ⇒ Với 2 account thật, AWS trả **cùng một** id cho cả 3 model. Đứng riêng thì yếu, ghép với Đo 1 thì đủ:
 gateway không gửi gì khác biệt ⇒ AWS trả cùng id là hệ quả tất yếu.
@@ -2046,4 +2056,67 @@ Chỉ **một** chỗ gỡ class (`closeAccountDrawer`) ⇒ không thể kẹt s
 - Không có `export-diagnostics` / `export-requests` / `localStorage` cho filter ⇒ F5 mất filter, và tự debug phải copy tay.
 - **Extensions:** `test:extensions` chỉ kiểm `package-meta.json` + entry file tồn tại, **không chạy** extension. "5 extension PASS" = *entry-only*; quick **không có** test extension nào (gemini có 10 file `*-extension.test.mjs` / `*-package-build.test.mjs`).
 
-**Quan sát vận hành phát sinh (đáng nhớ):** một request `quick-pro` fail `UPSTREAM_SESSION_EXPIRED` **không phải vì phiên `ai.usage` chết** — pool chọn `acc_1094cfbec688` (alphajump, cookie `signed_in` nhưng đã cũ từ 2026-12-08) vì nó có `lastUsedAt` cũ nhất; AWS trả 302. Sau đó gateway ghi `authState: reauth_required`, keeper auto_refresh đúng và báo `SESSION_COOKIE_MISSING` (profile không còn Google SSO), và **request lần hai đi đúng account sống** ⇒ `isAccountEligible` (state.mjs:212) loại `reauth_required` nên hệ thống **tự lành sau 1 request**. Giá phải trả: **1 request hỏng mỗi account chết chưa bị đánh dấu**. Máy này hiện có **4 account** trong `state.json` (2 account còn lại `acc_d7623d5b9cd7`, `acc_dc68f3bce1c7` là **sót lại từ đợt verify R36**, đang `signed_in` nhưng chưa xác nhận tier) ⇒ nên tắt/xoá 2 account đó trong Admin → Accounts, nếu không mỗi cái sẽ đốt 1 request.
+**Quan sát vận hành phát sinh (đáng nhớ):** một request `quick-pro` fail `UPSTREAM_SESSION_EXPIRED` **không phải vì phiên `ai.usage` chết** — pool chọn `acc_1094cfbec688` (alphajump, cookie `signed_in` nhưng đã cũ từ 2026-12-08) vì nó có `lastUsedAt` cũ nhất; AWS trả 302. Sau đó gateway ghi `authState: reauth_required`, keeper auto_refresh đúng và báo `SESSION_COOKIE_MISSING` (profile không còn Google SSO), và **request lần hai đi đúng account sống** ⇒ `isAccountEligible` (state.mjs:212) loại `reauth_required` nên hệ thống **tự lành sau 1 request**. Giá phải trả: **1 request hỏng mỗi account chết chưa bị đánh dấu**. Máy này có **4 account** trong `state.json`. ⚠️ **[ĐÍNH CHÍNH §29.8] câu "2 account còn lại là sót lại từ đợt verify R36" là SAI** — `legend961` (`acc_d7623d5b9cd7`) và `hn96` (`acc_dc68f3bce1c7`) do **operator tự thêm**; giờ tạo chỉ trùng cửa sổ §23.5 nên tôi suy đoán sai từ tương quan thời gian (đúng loại lỗi "phép đo của chính mình" lần thứ 8). Cả 2 **đã hồi sinh 08:32–08:34Z** và đang `live` ⇒ **không xoá**; chỉ còn hạn chế là tier chưa verify.
+
+### 29.8 Hồi sinh account chết: 3 mức, và **keeper KHÔNG tự bấm "Sign in"** (2026-12-10)
+
+> Bối cảnh: operator hỏi "2 account `legend961`/`hn96` có tự chạy lại được không". Trả lời ngắn: **được, và
+> đã làm xong trong 3 phút** — nhưng phải thêm **1 bước CDP click** mà keeper không có. Đồng thời 2 câu
+> trong doc bị đính chính (§0.2 số account, §26.2 "sót lại từ R36").
+
+**Trước khi sửa: đo cái gì quyết định đường đi** (`detectGoogleSession` trên 4 profile — chỉ đọc):
+
+| profile | Google SSO | cookie DB mtime |
+|---|---|---|
+| `alphajump` acc_1094cfbec688 | ❌ `NO_GOOGLE_AUTH_COOKIE` | 08:11Z |
+| `ai.usage` acc_28bb7386cd64 | ✅ 12 tên | 02:33Z |
+| `legend961` acc_d7623d5b9cd7 | ✅ 12 tên | 08:28Z |
+| `hn96` acc_dc68f3bce1c7 | ✅ 12 tên | 08:28Z |
+
+**Ba mức hồi sinh — đo thật, không suy đoán:**
+
+| Mức | Điều kiện | Cần ai | Kết quả đo |
+|---|---|---|---|
+| **A. headless `refresh`** | AWS còn mint được không cần UI | không ai | ❌ **FAIL cả 2**: `KEEPER_NOT_SIGNED_IN / SESSION_COOKIE_MISSING` (08:28Z). Headless không đi hết luồng `/sn` → `/sn/account/<id>/start` |
+| **B. `cdp-clean` + Google SSO** | profile còn `SID`/`__Secure-*PSID` | **1 CDP click** vào link "Sign in" (không cần mật khẩu/MFA) | ✅ `legend961`: `signedInAtMs 259220` (bị kẹt 4 phút chờ tới khi tôi click) · `hn96`: `38203` (38s) |
+| **B′. `seed`** | Google SSO **mất** nhưng **AWS directory session còn** (`aws-directoryUserInfo`/`cwr_u` TTL 30 ngày) | **mở + đóng cửa sổ Chrome** (0 click web) | ✅ `alphajump` 08:08→08:11Z: cookie mint tại **08:08:37** (32s sau khi mở), không mật khẩu |
+| **C. `seed`** | cả hai đều mất | **mật khẩu + MFA** | chưa gặp trên máy này |
+
+**🔴 Phát hiện mới (đáng làm khi mở băng): keeper chỉ *quan sát* URL, không hề click.**
+`grep "\.click()\|querySelector" src/keeper/*.mjs` = **0**. `keeper.signin_flow` chỉ ghi `transitions` —
+nghĩa là keeper chờ trang **tự** redirect. Với `ai.usage` (02:33Z) trang tự đi (`signedInAtMs 10973`), nên
+tưởng là "tự động hoàn toàn". Với `legend961`/`hn96` trang **đứng yên ở `quick.aws.com/sn`** (marketing
+page có link `Sign in` → `profile.aws.amazon.com/#/discovery/quicksight?autologin=true`) ⇒ keeper chờ tới
+hết `budgetMs` rồi báo `waiting_login`.
+
+Cách tôi đã dùng (script tạm 25 dòng, **đã xoá**): attach CDP qua `DevToolsActivePort`, rồi
+```js
+Array.from(document.querySelectorAll('a'))
+  .find(a => a.innerText.trim() === 'Sign in' && /profile\.aws\.amazon\.com/.test(a.href))?.click();
+```
+Chỉ cần vậy: `profile.aws.amazon.com` → Google SSO tự chọn → quay về `quick.aws.com/sn/account/<id>/start`
+→ cookie `aws-ds-access-token` mint mới → keeper harvest (`cookies:10`, `hasWsUrl:true`).
+
+**Đề xuất khi mở băng (1 hàm, ~20 dòng, không chạm nhánh auth):** trong vòng poll của `signin_flow`, nếu
+URL vẫn là `quick.aws.com/sn` sau ~5s **và** tìm thấy anchor khớp `profile.aws.amazon.com`, thì click nó.
+Điều kiện "chỉ khi trang marketing và có link" ⇒ không thể click bừa; và **không** bao giờ điền form/OTP.
+
+**Kết quả sau hồi sinh (đo 08:35Z):**
+
+| account | cookies | hasWsUrl | `sessionExpiresAt` | còn |
+|---|---|---|---|---|
+| alphajump | 9 | ✅ | 2026-12-10T20:08:37Z | 11.56h |
+| ai.usage | 10 | ✅ | 2026-12-10T14:33:28Z | 5.98h |
+| legend961 | 10 | ✅ | 2026-12-10T20:32:54Z | 11.97h |
+| hn96 | 10 | ✅ | 2026-12-10T20:34:08Z | 11.99h |
+
+5 turn thật `quick-standard` sau đó: **5/5 PASS**, không lỗi trong gateway log. ⚠️ **Không chứng minh được
+account nào phục vụ từng turn** — `/admin/api/requests` và `/admin/api/accounts` cần `GATEWAY_ADMIN_PASSWORD`
+(operator không đưa), `state.json` không lưu `lastUsedAt`. Theo logic pool (`sort` theo `lastUsedAt` **in-RAM**,
+reset mỗi restart ⇒ ban đầu bằng 0, hoà thì theo thứ tự mảng) thì 3 turn đầu đi alphajump → ai.usage →
+legend961, nhưng đó là **suy luận**, ghi rõ để lần sau không trích dẫn như phép đo.
+
+**Việc còn lại của 2 account này (không phải lỗi):** `tier: unknown`, `confirmed: false`, mọi
+`modelStates.state = unverified`. Vì `isAccountEligible` chỉ áp cổng tier khi `confirmed === true`, account
+chưa xác nhận **đi qua mọi model** — đó là fail-open đã biết (§26.2 ghi chú cuối). Muốn chắc chắn:
+Admin → Models → **test** từng model (cần `GATEWAY_ADMIN_PASSWORD`).
