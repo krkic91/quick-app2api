@@ -2120,3 +2120,42 @@ legend961, nhưng đó là **suy luận**, ghi rõ để lần sau không trích
 `modelStates.state = unverified`. Vì `isAccountEligible` chỉ áp cổng tier khi `confirmed === true`, account
 chưa xác nhận **đi qua mọi model** — đó là fail-open đã biết (§26.2 ghi chú cuối). Muốn chắc chắn:
 Admin → Models → **test** từng model (cần `GATEWAY_ADMIN_PASSWORD`).
+
+### 29.9 Model mạnh nhất dùng được trên **từng** account (2026-12-10, đo thật)
+
+> Vì sao phải đo kiểu này: `POST /admin/api/accounts/:id/test` (nút "test" trong Admin → Models) cần
+> `GATEWAY_ADMIN_PASSWORD`; và đi qua gateway thì **pool tự chọn account**, không biết account nào phục vụ.
+> Nên probe gọi **thẳng wire** bằng chính code của gateway (`QuickLiveCodec` + `createQuickLiveFetch`),
+> credentials lấy từ vault theo từng accountId ⇒ mỗi dòng dưới đây là "**account này** đạt được gì".
+> Script tạm, đã xoá. Tổng **12 turn thật**, prompt `Reply with exactly: ok`.
+
+| account | model | `agent_mode` gửi | wire | `usage.model` (AWS echo) | `resolved_model_id` | latency |
+|---|---|---|---|---|---|---|
+| alphajump | quick-standard | `balanced` | ✅ OK | `balanced` | `us.anthropic.claude-sonnet-5-5` | 3727ms |
+| alphajump | **quick-pro** | `smart` | ✅ OK | `smart` | **`us.anthropic.claude-opus-5-5`** | 4032ms |
+| alphajump | quick-research | `smart` | ✅ OK | `smart` | `us.anthropic.claude-opus-5-5` | 3440ms |
+| ai.usage | quick-standard | `balanced` | ✅ OK | `balanced` | `us.anthropic.claude-sonnet-5-5` | 4090ms |
+| ai.usage | **quick-pro** | `smart` | ✅ OK | `smart` | **`us.anthropic.claude-opus-5-5`** | 3651ms |
+| ai.usage | quick-research | `smart` | ✅ OK | `smart` | `us.anthropic.claude-opus-5-5` | 3568ms |
+| legend961 | quick-standard | `balanced` | ✅ OK | `balanced` | `us.anthropic.claude-sonnet-5-5` | 4349ms |
+| legend961 | **quick-pro** | `smart` | ✅ OK | `smart` | **`us.anthropic.claude-opus-5-5`** | 4804ms |
+| legend961 | quick-research | `smart` | ✅ OK | `smart` | `us.anthropic.claude-opus-5-5` | 3330ms |
+| hn96 | quick-standard | `balanced` | ✅ OK | `balanced` | `us.anthropic.claude-sonnet-5-5` | 4089ms |
+| hn96 | **quick-pro** | `smart` | ✅ OK | `smart` | **`us.anthropic.claude-opus-5-5`** | 4087ms |
+| hn96 | quick-research | `smart` | ✅ OK | `smart` | `us.anthropic.claude-opus-5-5` | 3320ms |
+
+**Kết luận đo được:**
+1. **Model mạnh nhất hiện dùng được = `quick-pro` → `smart` → `us.anthropic.claude-opus-5-5`, và cả 4
+   account đều lên được** — kể cả `legend961`/`hn96` có `tier: unknown`. Không account nào trả lỗi tier.
+   ⇒ Trên máy này **không account nào là "free"** ở góc nhìn `minTier`; câu hỏi §28.1-5 vẫn chưa trả lời được
+   (vẫn chưa có account free thật để thử), nhưng **không còn account nào bị chặn oan**.
+2. `quick-research` = **cùng** `smart`/opus như `quick-pro` ⇒ đúng như thiết kế alias (§27.4). Nó **không**
+   bật web search nhiều hơn; "Research" thật vẫn là câu hỏi mở (§28.1-3, đã chốt KHÔNG LÀM).
+3. **`fast` (haiku) KHÔNG có đường nào qua API.** `AGENT_MODES = [fast, balanced, smart]` nhưng
+   `AGENT_MODE_BY_MODEL` chỉ map `balanced`/`smart` ⇒ `grep` model nào → `fast` = **rỗng**. Model id lạ
+   (`fast`) không gửi `agent_mode` ⇒ AWS tự dùng mặc định. Muốn haiku phải override env:
+   `QUICK_AGENT_MODE_MAP='{"quick-standard":"fast"}'` + restart, và khi đó `quick-standard` **thành haiku**
+   (mất sonnet). Đây là *sửa cấu hình*, không phải bug — nhưng nên biết: **rẻ nhất mà API mở ra là sonnet**.
+4. Latency 3.3–4.8s/turn với prompt 1 dòng; `usage` trả về chỉ có `4` ở vế input (field khác tên so với
+   OpenAI: `usage.model` là tier, `resolved_model_id` mới là model thật). Đừng đọc `usage.inputTokens` như
+   `prompt_tokens` của OpenAI.
