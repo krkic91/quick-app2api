@@ -521,6 +521,10 @@ Sửa (2 tầng, cả hai đều là "làm đúng điều comment đã hứa"):
 sang cổng/temp dir khi nhiều test song song. **Chưa sửa** — cần bắt được log (`/tmp/full-fail.log`)
 một lần nữa trước khi đụng vào, vì sửa mò sẽ tạo ra đúng loại "sửa ở một chỗ" của §23.1.
 
+> 🟢 **ĐÃ BẮT ĐƯỢC LOG (R43, 2026-12-10)** — xem §30.8. Không còn là "nghi vấn": 1/6 lần chạy cả suite,
+> **4** test đỏ (không phải 2), tất cả `fetch failed` / `connect ETIMEDOUT 127.0.0.1:<port>`. Port do
+> `listen(0)` cấp nên **không** phải dải bị Windows loại trừ (`netsh … excludedportrange` chỉ có 8733).
+
 **[24.8-3] R37 — vá telemetry `keeper.session_imported` (theo yêu cầu của Neon, làm trước P0).**
 
 Vì sao làm việc này trước cả buổi `seed ×5`: chạy 4 vòng `seed` nữa trong khi dòng log nghiệm thu còn
@@ -2314,3 +2318,48 @@ sống. Đã chạy, không mô tả.
 "object/array đi vào API DOM native". Cả hai bug (stringify array; allow-list thiếu key) đều **im lặng**:
 không exception, không banner, test xanh. Cách duy nhất bắt được là **lái UI thật rồi đọc DOM**, đúng như
 Neon nói ở điểm 5.
+
+### 30.8 Flaky suite bắt được log (và một lỗi quy trình của tôi)
+
+Repo đã ghi "nghi vấn ~1/20 lần, 2 test `R26` đỏ, chưa sửa vì chưa bắt được log" (§24.8). Hôm nay bắt được.
+
+**Cách lộ ra:** tôi chạy `npm test 2>&1 | grep -E "^. (pass|fail)"` trong chuỗi `&&` trước khi commit. Lần
+chạy đó in ra `pass 273 · fail 2`, **nhưng pipeline exit code = 0** (exit code là của `grep`), nên commit vẫn
+đi tiếp. Đây là lỗi quy trình của tôi, đúng họ "phép đo của chính mình": **không bao giờ gate commit bằng
+`npm test | grep`** — pipe che exit code. Lần sau: chạy `npm test` trần, hoặc `npm test; echo exit=$?`.
+
+**Sau đó chạy lại 6 lần liên tiếp** (`npm test > /tmp/runN.log`), kết quả:
+
+```
+run1 275/0 · run2 275/0 · run3 275/0 · run4 275/0 · run5 271/4 ✖ · run6 275/0
+```
+
+⇒ tần suất thực **~1/6**, không phải 1/20 — và **4** test đỏ, không phải 2:
+
+| Test | File | Lỗi |
+|---|---|---|
+| D-rẻ: keeper-pushed session expiry reaches `/admin/api/sessions` (12h) | `test/contract/keeper-gateway.test.mjs` | `TypeError: fetch failed` → `connect ETIMEDOUT 127.0.0.1:60069` |
+| R38: `/ready` publishes the keeper lastError… | `test/unit/p1-hardening.test.mjs` | `…ETIMEDOUT 127.0.0.1:59940` |
+| R38: an unreachable keeper publishes the PROBE failure… | `test/unit/p1-hardening.test.mjs` | `…ETIMEDOUT 127.0.0.1:60073` |
+| R39: keeper reason on `/ready` capped at 200 chars… | `test/unit/p1-hardening.test.mjs` | `…ETIMEDOUT 127.0.0.1:60075` |
+
+Thời gian chờ 310ms / 3167ms / 5465ms ⇒ **SYN bị drop rồi timeout**, khác hẳn `ECONNREFUSED` (cổng đóng
+thì Windows từ chối ngay). Log đầy đủ ở `/tmp/run5.log` (máy này; nội dung đã trích ở trên nên không cần giữ).
+
+**Đã loại 2 giả thuyết bằng phép đo:**
+1. **Dải port bị Windows/Hyper-V loại trừ** — `netsh int ipv4 show excludedportrange protocol=tcp` chỉ có
+   **8733**; các port lỗi là 59940–60075. Không khớp.
+2. **Port cố định/trùng** — cả 3 helper đều `server.listen(0, '127.0.0.1')` (p1-hardening:257/327/391) ⇒ OS
+   cấp port. Không phải hardcode.
+
+**Giả thuyết còn lại (chưa chứng minh):** khi cả suite chạy song song, một trong hai phía (fake keeper hoặc
+gateway vừa `listen`) chưa kịp ở trạng thái accept, và backlog bị tràn ⇒ SYN bị drop thay vì bị từ chối.
+Khớp với dữ kiện "chạy riêng file: 0/10".
+
+**Đề xuất sửa (khi mở băng, KHÔNG sửa mò):** trong helper, sau `listen(0)` chạy **vòng chờ accept** (connect
+lại tối đa ~2s) trước khi đưa URL cho test; và cho `fetch` **retry 1 lần** khi gặp `ETIMEDOUT`. Nếu vẫn tái
+diễn ⇒ mới đụng tới `startGateway()`. **Không** tăng timeout mù: 5.4s đã là timeout, tăng nữa chỉ làm suite
+chậm.
+
+**Trạng thái commit `58cbc71`:** phát biểu "275/275" trong message là đúng với lần chạy ngay trước/sau đó,
+nhưng **lần chạy dùng để gate đã đỏ** — ghi ở đây thay vì sửa lịch sử commit.
