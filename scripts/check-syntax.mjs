@@ -93,6 +93,10 @@ export const CHECKED_FILES = [
   'scripts/keeper-armed.mjs',
   'scripts/keeper-init.mjs',
   'scripts/start-all.mjs',
+  // HANDOFF §32: the DOM smoke harness and the dead-CSS pruner are first-party source files too —
+  // a new file left out of this list is a file `npm run lint` silently ignores (the V3 test asserts it).
+  'scripts/ui-smoke.mjs',
+  'scripts/prune-dead-css.mjs',
   'scripts/mcp-smoke.mjs',
   'scripts/check-extensions.mjs',
   'scripts/check-dead-imports.mjs',

@@ -53,7 +53,9 @@ test('R34: the Admin UI exposes no CDP sign-in button (only the clean-Chrome one
   assert.ok(rowEnd > rowStart, 'the keeper action row must end at its help text');
   const drawer = code.slice(rowStart, rowEnd);
   const labels = [...drawer.matchAll(/btn\('([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ['Refresh with Chrome', 'Đăng nhập (Chrome)', 'Thử nhanh (CDP)']);
+  // HANDOFF §32 (D1): the UI-language rule is "English chrome/labels, Vietnamese prose". These are
+  // button labels, so they are English now — the guard is the three-actions-only shape, not the words.
+  assert.deepEqual(labels, ['Refresh with Chrome', 'Sign in (Chrome)', 'Quick test (CDP)']);
 });
 
 /* ------------------------------------------------ B: login is opt-in only ---- */

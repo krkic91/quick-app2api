@@ -95,6 +95,21 @@ function panel(title, sub, content, action = null, attrs = {}) {
     content);
 }
 
+/**
+ * Progressive disclosure (ported from gemini-app2api, plan §9.2). `details`/`summary` needs no JS to
+ * work; the open state is memoised in `S.folds` so an auto-refresh (a full re-render) cannot yank a
+ * panel the operator just opened. `.section-fold` was already in styles.css, unused, before this.
+ */
+function fold(id, title, content, initiallyOpen = false, attrs = {}) {
+  const open = S.folds[id] ?? initiallyOpen;
+  return el('details', { id, class: 'panel section-fold', ...attrs, open,
+    onToggle: (event) => { if (event.currentTarget.isConnected) S.folds[id] = event.currentTarget.open; } },
+    // `summary` + a direct child is the shape pre-existing `.section-fold` CSS already styles
+    // (`.section-fold > summary`, `> .stack`, `> .panel-body`) — no new CSS needed for the fold.
+    el('summary', {}, title),
+    content);
+}
+
 function empty(title, description) {
   return el('div', { class: 'empty' }, icon('requests'), el('strong', {}, title), el('p', {}, description ?? ''));
 }
@@ -115,6 +130,11 @@ function select(id, options, value, action) {
   return node;
 }
 
+/* The two URLs the operator copies. Single source of truth: they used to be re-derived inline at
+ * seven sites (HANDOFF §32 plan step 1), which is seven chances for the UI to disagree with itself. */
+const gatewayOrigin = () => location.origin;
+const gatewayBaseUrl = () => `${gatewayOrigin()}/v1`;
+const gatewayMcpUrl = () => `${gatewayOrigin()}/mcp`;
 const date = (value) => {
   if (!value) return '—';
   const d = new Date(value);
@@ -182,6 +202,8 @@ const S = {
   playgroundBusy: false,
   playgroundController: null,
   playgroundResult: '',
+  // Open/closed state of every <details> fold, keyed by id. Survives a re-render (auto-refresh).
+  folds: {},
 };
 
 const MODELS = ['quick-standard', 'quick-pro', 'quick-research'];
@@ -203,8 +225,26 @@ const DESCRIPTIONS = {
   keys: 'Bearer keys authenticate /v1/* and /mcp client requests. Admin cookies never work there.',
   settings: 'Bounded gateway settings. Unknown keys and continuation: true are rejected before anything is written.',
   playground: 'Send one direct provider request. The UI caps input at 32,000 characters.',
-  diagnostics: 'Attempt-level counters only — no prompts, responses or credentials are retained.',
 };
+
+/**
+ * Retired route kept alive for old bookmarks: `#diagnostics` now lives inside Settings → fold
+ * "Advanced" (plan step 5). Resolving through ONE function is the point — bootstrap(), the
+ * `hashchange` listener and `goto()` each had their own copy of the allow-list check, which is how
+ * four nav links once rendered the Accounts page (HANDOFF §30.7).
+ */
+const ROUTE_ALIASES = { diagnostics: 'settings' };
+
+/** @returns {string|null} the canonical route, or null when the hash addresses nothing. */
+function resolveRoute(raw) {
+  const route = String(raw ?? '').replace(/^#/, '');
+  if (ROUTE_ALIASES[route]) {
+    // Land on the content the retired route used to show, not on a bare Settings page.
+    S.folds['settings-advanced'] = true;
+    return ROUTE_ALIASES[route];
+  }
+  return DESCRIPTIONS[route] ? route : null;
+}
 
 /* ---------- API ---------- */
 
@@ -266,9 +306,10 @@ function desktopNavigation() {
 }
 
 function goto(route) {
-  if (!DESCRIPTIONS[route]) return;
-  S.route = route;
-  location.hash = route;
+  const target = resolveRoute(route);
+  if (!target) return;
+  S.route = target;
+  location.hash = target;
   render();
 }
 
@@ -297,9 +338,6 @@ function routeActions() {
   }
   if (S.route === 'settings') {
     return btn([icon('refresh'), 'Refresh'], () => refresh(), { class: 'compact quiet' });
-  }
-  if (S.route === 'diagnostics') {
-    return btn([icon('refresh'), 'Refresh'], () => refreshDiagnostics(), { class: 'compact quiet' });
   }
   return [];
 }
@@ -497,8 +535,8 @@ function accountCard(a, index) {
             // "No session" badge with a button that opened exactly the browser Google refuses. It now
             // uses the same clean-Chrome path as the drawer.
             S.keeper?.configured
-              ? btn('Đăng nhập lại', () => requestKeeperSignInPrimary(a.accountId), { class: 'compact primary' })
-              : btn('Dán cURL', () => openAccountDetails(a), { class: 'compact quiet' }))
+              ? btn('Sign in again', () => requestKeeperSignInPrimary(a.accountId), { class: 'compact primary' })
+              : btn('Paste cURL', () => openAccountDetails(a), { class: 'compact quiet' }))
           : false,
               a.browserSession && a.hasWsUrl && el('small', { class: 'identity-flag', style: 'color:var(--teal)' }, 'Live'),
               a.browserSession && !a.hasWsUrl && el('small', { class: 'identity-flag amber' }, 'No wsUrl'),
@@ -582,8 +620,8 @@ const PRESETS = [
 const snippetModel = () => 'quick-standard';
 
 function presetSnippet(preset = S.preset ?? 'curl') {
-  const base = `${location.origin}/v1`;
-  const origin = location.origin;
+  const base = gatewayBaseUrl();
+  const origin = gatewayOrigin();
   const model = snippetModel();
   const keyVar = 'QUICK_GATEWAY_KEY';
   if (preset === 'python') {
@@ -647,15 +685,31 @@ function presetSnippet(preset = S.preset ?? 'curl') {
   ].join('\n');
 }
 
-/** Visible on Overview + Models so the MCP/client config is one click away (like gemini-app2api). */
-function quickConnectPanel() {
+/** The canonical Client setup panel (models page). See the block comment below for why it is single. */
+/**
+ * The ONE canonical home of the endpoint triple + a copy-paste preset (plan §9.2 step 6).
+ * Before this, the same (Base URL, MCP URL) pair was rendered in five places — topbar pill, an
+ * Overview panel, this page twice, the Keys strip and the Settings MCP panel — so five copies could
+ * disagree. It now lives here and in the topbar pill; Keys keeps a compact reminder and Settings only
+ * points here.
+ */
+function clientSetupPanel() {
   const mcpOff = S.mcp && S.mcp.enabled === false;
   const isMcp = String(S.preset ?? '').startsWith('mcp');
   const snippetText = presetSnippet();
   // NOTE: panel(title, sub, content) takes ONE content node — several body() arguments would be
   // swallowed as `action`/`attrs` (that is why the copy button was invisible).
-  return panel('Quick connect & keys', `Base URL ${location.origin}/v1 · MCP ${location.origin}/mcp · key: Admin → API keys`,
+  return panel('Client setup', 'The OpenAI-compatible endpoint, the MCP endpoint and a copy-paste example.',
     el('div', { class: 'form-stack' },
+      body(el('dl', { class: 'definition' },
+        [['Base URL', gatewayBaseUrl()],
+          ['MCP endpoint', mcpOff ? `${gatewayMcpUrl()} · disabled in Settings` : gatewayMcpUrl()],
+          ['Auth', 'Authorization: Bearer <gateway API key>']]
+          .map(([key, value]) => [el('dt', {}, key), el('dd', { class: 'mono' }, value)]))),
+      body(el('div', { class: 'row' },
+        btn([icon('copy'), 'Copy Base URL'], () => copy(gatewayBaseUrl()), { class: 'compact' }),
+        btn([icon('copy'), 'Copy MCP URL'], () => copy(gatewayMcpUrl()), { class: 'compact quiet' }),
+        link('keys', 'API keys →', { class: 'button compact quiet' }))),
       body(el('div', { class: 'row' },
         el('span', { class: 'muted', style: 'font-size:11.5px;font-weight:560' }, 'Preset:'),
         el('div', { class: 'preset-tabs', role: 'group', 'aria-label': 'Client preset' },
@@ -665,16 +719,14 @@ function quickConnectPanel() {
             'aria-pressed': String((S.preset ?? 'curl') === key),
           }))))),
       isMcp && mcpOff
-        ? body(el('p', { class: 'help' }, badge('MCP disabled', 'amber'), ' Bật ở ', link('settings', 'Settings'), ' → Feature switches.'))
+        ? body(el('p', { class: 'help' }, badge('MCP disabled', 'amber'), ' Turn it on in ', link('settings', 'Settings'), ' → Feature switches.'))
         : null,
-      body(el('pre', { class: 'deck-snippet', tabindex: '0', 'aria-label': 'Quick connect configuration' }, snippetText)),
+      body(el('pre', { class: 'deck-snippet', tabindex: '0', 'aria-label': 'Client connection example' }, snippetText)),
       body(el('div', { class: 'row' },
-        btn([icon('copy'), 'Copy preset'], () => { copy(snippetText); toast('Preset copied.', 'teal'); }, { class: 'compact primary' }),
-        link('keys', 'API keys →', { class: 'button compact quiet' }),
-        link('models', 'Full client setup →', { class: 'button compact quiet' }))),
+        btn([icon('copy'), 'Copy example'], () => { copy(snippetText); toast('Example copied.', 'teal'); }, { class: 'compact primary' }))),
       isMcp
         ? body(el('p', { class: 'help' },
-          'Dán trực tiếp vào ', mono('mcpServers'), ' của Claude Desktop / Cursor / VS Code. Không cần copy tay từng field.',
+          'Paste into ', mono('mcpServers'), ' of Claude Desktop / Cursor / VS Code — no field-by-field copying.',
           S.mcp?.tools?.length ? el('span', {}, ' Tools: ', mono(S.mcp.tools.map((t) => t.name).join(', '))) : null))
         : null));
 }
@@ -690,7 +742,6 @@ function overviewPage() {
   const telemetry = S.telemetry ?? {};
 
   return [
-    quickConnectPanel(),
     panel('Gateway', 'Where requests go right now — one transport is chosen at boot.',
       body(el('div', { class: 'overview-status', id: 'overview-status' },
         badge(transportLabel(transport.mode), transport.mode === 'synthetic' ? 'amber' : 'teal'),
@@ -701,17 +752,24 @@ function overviewPage() {
         link('accounts', [icon('accounts'), 'Manage accounts'], { class: 'button' }),
         link('sessions', [icon('sessions'), 'Sessions'], { class: 'button quiet' }))),
 
-    panel('Capacity & sessions', null,
+    panel('Capacity & sessions', 'The three numbers that decide whether a turn can start right now.',
       body(el('div', { class: 'metrics', id: 'overview-metrics' },
         metric('Accounts', accounts.length, `${enabled} enabled`, 'accounts'),
         metric('Live sessions', liveReady, 'cookie + wsUrl sealed', 'sessions'),
-        metric('In flight', diag.globalInFlight ?? 0, `max ${S.settings?.maxConcurrent ?? '—'}`, 'refresh'),
-        metric('Sticky sessions', diag.stickySessions ?? 0, 'affinity map', 'csrf'),
-        metric('API keys', (S.keys ?? []).length, 'active', 'keys'),
-        metric('Pending cleanup', diag.pendingCleanups ?? 0, 'thread deletion', 'trash')))),
+        metric('In flight', diag.globalInFlight ?? 0, `max ${S.settings?.maxConcurrent ?? '—'}`, 'refresh')))),
 
-    panel('Upstream details', 'Live Quick reports its own `resolved_model_id`; strict attribution rejects a mismatch.',
-      body(el('dl', { class: 'definition' },
+    recentRequestsPanel(),
+
+
+    // Folded (plan §9.2): protocol internals and the remaining counters are not a daily decision.
+    fold('overview-upstream', 'Status details & monitoring',
+      el('div', { class: 'stack' },
+        el('p', { class: 'help' }, 'Live Quick reports its own `resolved_model_id`; strict attribution makes a mismatch visible below.'),
+        el('div', { class: 'metrics' },
+          metric('Sticky sessions', diag.stickySessions ?? 0, 'affinity map', 'csrf'),
+          metric('API keys', (S.keys ?? []).length, 'active', 'keys'),
+          metric('Pending cleanup', diag.pendingCleanups ?? 0, 'thread deletion', 'trash')),
+        el('dl', { class: 'definition' },
         [['Transport', `${transport.transport ?? '—'} · ${transport.mode ?? '—'}`],
           ['Model attribution', transport.modelAttribution ?? '—'],
           ['Protocol profile', S.protocolProfile?.configured ? S.protocolProfile.name : 'not configured'],
@@ -804,14 +862,9 @@ function sessionsPage() {
  * Requests page — metadata only. The backend journal whitelists fields and never stores prompt or
  * completion text (review R8, D), so this table is safe to leave open on a shared screen.
  */
-function requestsPage() {
-  const data = S.requests;
-  if (!data) {
-    return [panel('Requests', null, body(el('p', { class: 'muted small' }, 'Request journal unavailable — refresh the page.')))];
-  }
-  const filter = S.requestFilter ?? 'all';
-  const entries = (data.entries ?? []).filter((entry) => filter === 'all' || entry.status === filter);
-  const rows = entries.map((entry) => [
+/** One row of the request journal. Extracted so the Overview preview and the Requests page cannot drift. */
+function requestRows(entries) {
+  return entries.map((entry) => [
     el('span', { class: 'quota-time' }, date(entry.at)),
     el('span', { class: 'mono' }, entry.endpoint ?? '—'),
     el('span', { class: 'mono' }, entry.model ?? '—'),
@@ -825,6 +878,33 @@ function requestsPage() {
     badge(entry.usageSource ?? '—', entry.usageSource === 'upstream' ? 'teal' : ''),
     entry.streaming ? badge('stream', '') : el('span', { class: 'muted small' }, 'json'),
   ]);
+}
+
+/**
+ * Overview preview (plan §9.2). Deliberately NOT a bare truncation: the count and the "All requests →"
+ * link are part of it, because five rows with no total is a blind spot exactly when an operator is
+ * triaging an incident (Neon's objection to the slice, resolved this way).
+ */
+function recentRequestsPanel() {
+  const data = S.requests;
+  if (!data) return panel('Recent requests', null, body(el('p', { class: 'muted small' }, 'Request journal unavailable — refresh the page.')));
+  const entries = (data.entries ?? []).slice(0, 5);
+  const total = data.size ?? (data.entries ?? []).length;
+  return panel('Recent requests', `Newest 5 of ${total} · metadata only, no prompt or completion text.`,
+    body(entries.length
+      ? table(['Time', 'Endpoint', 'Model', 'Account', 'Status', 'Code', 'Latency', 'First byte', 'Tokens in/out/total', 'Usage', 'Mode'], requestRows(entries), 'Recent requests')
+      : empty('No requests yet', 'Send a request from the playground or a client to populate the journal.')),
+    el('div', { class: 'row' }, link('requests', 'All requests →', { class: 'button compact quiet' })));
+}
+
+function requestsPage() {
+  const data = S.requests;
+  if (!data) {
+    return [panel('Requests', null, body(el('p', { class: 'muted small' }, 'Request journal unavailable — refresh the page.')))];
+  }
+  const filter = S.requestFilter ?? 'all';
+  const entries = (data.entries ?? []).filter((entry) => filter === 'all' || entry.status === filter);
+  const rows = requestRows(entries);
 
   const filterBtn = (value, label) => btn(label, () => { S.requestFilter = value; render(); }, {
     class: `compact ${filter === value ? 'primary' : 'quiet'}`,
@@ -867,7 +947,6 @@ function requestsPage() {
 function modelsPage() {
   const data = S.models;
   const models = data?.models ?? [];
-  const base = `${location.origin}/v1`;
   const accountsTable = (data?.accounts ?? []).map((account) => [
     el('div', {}, el('strong', {}, account.label || account.accountId), el('br'), el('span', { class: 'mono subtle' }, account.accountId)),
     badge(account.tier ?? 'unknown', account.tier === 'unknown' ? '' : 'teal'),
@@ -883,6 +962,8 @@ function modelsPage() {
   ]);
 
   return [
+    clientSetupPanel(),
+
     panel('Canonical models', 'The gateway publishes these ids; AWS decides what it actually serves.',
       body(table(['Model', 'Context window', 'Min tier', 'Attribution'],
         models.map((model) => [
@@ -893,19 +974,11 @@ function modelsPage() {
         ]),
         'Canonical models'))),
 
-    panel('Per-account verification', 'Verified = the upstream id matched after mapping. `upstream …` is what AWS really served.',
+    // Folded (plan §9.2): a verification matrix is debug evidence, not a daily decision.
+    fold('models-verification', 'Per-account verification',
       body(accountsTable.length
         ? table(['Account', 'Tier', ...models.map((m) => m.id)], accountsTable, 'Per-account model state')
         : empty('No accounts', 'Add an account to see model verification.'))),
-
-    quickConnectPanel(),
-    panel('Client setup', 'Point any OpenAI-compatible client at the gateway.',
-      body(el('dl', { class: 'definition' },
-        [['Base URL', `${base}`],
-          ['MCP endpoint', `${location.origin}/mcp`],
-          ['Auth', 'Authorization: Bearer <gateway API key>']]
-          .map(([key, value]) => [el('dt', {}, key), el('dd', { class: 'mono' }, value)]))),
-      body(el('p', { class: 'help' }, 'Preset ở panel “Quick connect & keys” phía trên: cURL · Python · JavaScript · MCP (HTTP) · MCP (stdio).'))),
   ];
 }
 
@@ -986,7 +1059,7 @@ function accountsPage() {
         select('account-test-model', MODELS.map((m) => [m, m]), S.testModel,
           (value) => { S.testModel = value; updateContent({ focusId: 'account-test-model' }); }),
         // Review R18-E: sessionless records can never serve a turn; offer a preview-then-confirm purge.
-        btn('Dọn account thiếu phiên', () => openSessionlessCleanup(), { class: 'compact quiet', id: 'cleanup-sessionless' }))),
+        btn('Clean up sessionless accounts', () => openSessionlessCleanup(), { class: 'compact quiet', id: 'cleanup-sessionless' }))),
     el('div', { id: 'accounts-results' }, accountResults()),
   ];
 }
@@ -994,8 +1067,8 @@ function accountsPage() {
 /* ---------- Keys page ---------- */
 
 function keysPage() {
-  const base = `${location.origin}/v1`;
-  const mcpUrl = `${location.origin}/mcp`;
+  const base = gatewayBaseUrl();
+  const mcpUrl = gatewayMcpUrl();
   const mcpOn = S.settings?.mcpEnabled !== false;
 
   const endpointStrip = el('section', { class: 'panel endpoint-strip' },
@@ -1010,7 +1083,8 @@ function keysPage() {
             btn([icon('copy'), 'Copy MCP URL'], () => copy(mcpUrl), { class: 'compact' }),
             badge(mcpOn ? 'Enabled' : 'Disabled', mcpOn ? 'teal' : 'amber')))),
       el('div', { class: 'endpoint-strip-aside' },
-        el('span', { class: 'help' }, 'Bearer keys authenticate both /v1/* and /mcp client requests and can be copied or revoked here anytime.'))));
+        el('span', { class: 'help' }, 'Bearer keys authenticate both /v1/* and /mcp client requests.'),
+        link('models', 'Client setup →', { class: 'button compact quiet', id: 'keys-client-setup' }))));
 
   const keys = S.keys ?? [];
   return [
@@ -1196,7 +1270,7 @@ function keeperBlockedDialog(preflight, { onRetry = null } = {}) {
       el('section', { class: 'form-stack' },
         notice(preflight.message, 'amber'),
         el('div', { class: 'form-stack' },
-          el('div', { class: 'drawer-section-title' }, 'Cách sửa'),
+          el('div', { class: 'drawer-section-title' }, 'How to fix'),
           el('ul', { class: 'help' }, (preflight.fix ?? []).map((line) => el('li', {}, mono(line))))),
         el('div', { class: 'row' },
           preflight.canArm
@@ -1205,7 +1279,7 @@ function keeperBlockedDialog(preflight, { onRetry = null } = {}) {
               if (!ok) {
                 // Surface the arm failure inline instead of silently closing (review R22-A3).
                 handle.dialog.replaceChildren(
-                  el('h2', {}, 'Arm thất bại'),
+                  el('h2', {}, 'Arm failed'),
                   notice('Không arm được keeper — xem thông báo toast rồi thử lại.', 'rose'),
                   el('div', { class: 'dialog-actions' }, btn('Close', () => handle.close(), { class: 'compact' })));
                 return;
@@ -1217,7 +1291,7 @@ function keeperBlockedDialog(preflight, { onRetry = null } = {}) {
               if (onRetry) await onRetry();
             }, { class: 'compact primary' })
             : false,
-          btn('Kiểm tra lại', async () => {
+          btn('Check again', async () => {
             await freshenKeeper();
             const again = keeperPreflight();
             handle.close();
@@ -1314,7 +1388,7 @@ function keeperWaitForSession({ accountId, mode = UI_KEEPER_LOGIN_MODE, label = 
     }
   };
   // Explicit, unambiguous cancel: the only thing that actually kills the browser.
-  const cancelRunButton = btn('Huỷ và tắt Chrome', async () => {
+  const cancelRunButton = btn('Cancel and close Chrome', async () => {
     settled = true;
     S.keeperRunAccountId = null;
     stopPolling();
@@ -1715,7 +1789,7 @@ function keeperRunBanner() {
     el('strong', {}, keeperStateLabel(status.state)),
     ` · ${label} · ${status.activeMode ?? 'run'}`,
     el('span', { class: 'row', style: 'margin-left:auto;gap:8px;display:inline-flex' },
-      btn('Xem trạng thái', () => {
+      btn('View status', () => {
         // Re-attach only: never start a second run (that would 409 KEEPER_BUSY).
         // Review R38 (P1-1): `?? 'login'` was a second home for the interactive-mode decision, and it
         // was the DANGEROUS value: when the keeper reported no `activeMode` this re-attached the waiter
@@ -1838,8 +1912,8 @@ function settingsPage() {
       el('div', { class: 'form-grid' },
         el('label', {}, 'Automatic refresh',
           select('setting-sessionAutomation', [
-            ['off', 'off — chỉ nút bấm tay (an toàn nhất)'],
-            ['reactive', 'reactive — tự refresh sau khi một turn báo phiên chết'],
+            ['off', 'off — manual button only (safest)'],
+            ['reactive', 'reactive — refresh after a turn reports a dead session'],
           ], settings.sessionAutomation ?? 'off', () => {}),
           el('span', { class: 'help' }, 'Cần sidecar: npm run keeper:init → npm run keeper:armed. Không có "mỗi 5 phút" vì WAF + quota (HANDOFF §12).')))),
     el('div', { class: 'row' }, el('span', { class: 'help' }, 'Unknown keys and continuation: true are rejected.'), save));
@@ -1868,6 +1942,28 @@ function settingsPage() {
     mcpPanel(),
     keeperPanel(),
     panel('Gateway settings', 'Applied to the next accepted request. Bounded values only.', body(form)),
+
+    /**
+     * The retired `#diagnostics` route lives here now (plan step 5). Same data, same single request —
+     * it only stops being a separate destination in the topbar, because a 2am operator triages in
+     * Requests and Accounts, and reaches counters last.
+     */
+    fold('settings-advanced', 'Advanced',
+      el('div', { class: 'stack' },
+        panel('Runtime facts', 'Read-only. These are the values the process actually started with.',
+          body(el('dl', { class: 'definition' },
+            [['Transport', `${transportLabel(S.transport?.mode ?? S.upstreamMode)} · ${S.transport?.transport ?? '—'}`],
+              ['Protocol profile', S.protocolProfile?.configured ? S.protocolProfile.name : 'not configured'],
+              ['Model attribution', S.transport?.modelAttribution ?? '—'],
+              ['MCP endpoint', S.settings?.mcpEnabled === false ? 'Disabled' : gatewayMcpUrl()],
+              ['Keeper', `${keeperStateLabel(S.keeper?.status?.state)} · ${S.keeper?.reachable ? 'reachable' : 'not running'}`]]
+              .map(([key, value]) => [el('dt', {}, key), el('dd', { class: 'mono' }, String(value))])))),
+        el('div', { class: 'row' },
+          btn([icon('refresh'), 'Refresh diagnostics'], () => refreshDiagnostics(), {
+            class: 'compact quiet', id: 'refresh-diagnostics', 'data-action': 'refresh-diagnostics',
+          }),
+          el('span', { class: 'help' }, 'Attempt-level counters only — no prompts, responses or credentials are retained.')),
+        el('div', { id: 'diagnostics-body' }, diagnosticsContent()))),
   ];
 }
 
@@ -1880,28 +1976,6 @@ function mcpPanel() {
   if (!mcp) {
     return panel('MCP server', null, body(el('p', { class: 'muted small' }, 'MCP status unavailable — refresh the page.')));
   }
-  const origin = location.origin;
-  const httpSnippet = JSON.stringify({
-    mcpServers: {
-      'quick-app': {
-        type: 'http',
-        url: `${origin}/mcp`,
-        headers: { Authorization: 'Bearer ${QUICK_GATEWAY_KEY}' },
-      },
-    },
-  }, null, 2);
-  const stdioSnippet = JSON.stringify({
-    mcpServers: {
-      'quick-app': {
-        command: 'node',
-        args: [`${'<REPO>'}/bin/quick-gateway`, 'mcp'],
-        env: {
-          QUICK_GATEWAY_URL: origin,
-          QUICK_GATEWAY_API_KEY: '${QUICK_GATEWAY_KEY}',
-        },
-      },
-    },
-  }, null, 2);
 
   return panel('MCP server', 'POST /mcp (JSON-RPC) for Claude/Cursor, plus a stdio bridge for local clients.',
     el('div', { class: 'form-stack' },
@@ -1915,9 +1989,12 @@ function mcpPanel() {
           ['Remote access', mcp.remoteRequiresHttps ? 'requires HTTPS outside loopback' : 'loopback allowed'],
           ['Tools', (mcp.tools ?? []).map((tool) => tool.name).join(', ') || '—']]
           .map(([key, value]) => [el('dt', {}, key), el('dd', { class: 'mono' }, String(value))]))),
+      // The client config snippets live in Models → Client setup (plan §9.2 step 6). Settings shows the
+      // live status and points there, so the same JSON cannot drift in two places.
       body(el('div', { class: 'row' },
-        btn([icon('copy'), 'Copy HTTP config'], () => { copy(httpSnippet); toast('MCP HTTP config copied.', 'teal'); }, { class: 'compact primary' }),
-        btn([icon('copy'), 'Copy stdio config'], () => { copy(stdioSnippet); toast('MCP stdio config copied.', 'teal'); }, { class: 'compact quiet' }))),
+        link('models', 'Client config →', { class: 'button compact quiet' }),
+        el('span', { class: 'help' }, 'The MCP client JSON (HTTP and stdio) is on ', mono('Models'), '.')),
+      ),
       body(mcp.tools?.length
         ? table(['Tool', 'Purpose'], mcp.tools.map((tool) => [
           el('span', { class: 'mono' }, tool.name),
@@ -1951,7 +2028,6 @@ function playgroundPage() {
         });
         S.playgroundResult = res.text || '(empty response)';
         out.textContent = S.playgroundResult;
-        renderDiagnostics();
       } catch (err) {
         out.textContent = err.name === 'AbortError' ? 'Cancelled.' : `Error: ${err.message}`;
       } finally {
@@ -1972,9 +2048,13 @@ function playgroundPage() {
   return [panel('Playground', 'One direct provider request. The UI caps input at 32,000 characters.', body(form))];
 }
 
-/* ---------- Diagnostics ---------- */
+/* ---------- Diagnostics (now rendered inside Settings → fold "Advanced") ---------- */
 
-function renderDiagnostics() {
+/**
+ * Counters, provider telemetry and the raw snapshot. It is a plain array of nodes because two callers
+ * need it: the Settings fold on first paint, and refreshDiagnostics() to repaint just #diagnostics-body.
+ */
+function diagnosticsContent() {
   const diagnostics = S.diagnostics ?? {};
   const telemetry = S.telemetry ?? {};
   const models = Object.entries(telemetry.models ?? {});
@@ -2111,20 +2191,20 @@ function addAccountGuide() {
   return el('section', { class: 'form-stack', id: 'add-account-guide' },
     notice('AWS Quick cần phiên trình duyệt (cookie + WebSocket URL). Không có phiên thì account tạo ra sẽ không chạy live.', 'amber'),
     el('div', { class: 'form-stack' },
-      el('div', { class: 'drawer-section-title' }, 'Cách 0 — tự động: session keeper (0 lần copy)'),
+      el('div', { class: 'drawer-section-title' }, 'Option 0 — automatic: session keeper (no copying)'),
       el('p', { class: 'help' },
         'Cần sidecar: ', mono('npm run keeper:init'), ' → ', mono('npm run keeper:armed'),
         '. Keeper mở Chrome profile riêng, bạn đăng nhập + MFA, keeper tự bắt cookie + wsUrl tươi rồi import. '
         + 'Nếu keeper chưa chạy, dùng Cách 1 hoặc 2 bên dưới.')),
     el('div', { class: 'form-stack' },
-      el('div', { class: 'drawer-section-title' }, 'Cách 1 — nhanh nhất: dán 1 khối cURL'),
+      el('div', { class: 'drawer-section-title' }, 'Option 1 — fastest: paste one cURL block'),
       el('ol', { class: 'help' },
         step(1, 'Đăng nhập quick.aws.com', ' mở một cuộc hội thoại bình thường.'),
         step(2, 'F12 → tab Network → tick “Preserve log” → F5', ' phải reload khi DevTools đang mở, nếu không sẽ không thấy request WebSocket.'),
         step(3, 'Filter gõ “WS” → chuột phải dòng ChatBidirectionalStream (status 101)', ' → Copy → Copy as cURL (bash).'),
         step(4, 'Dán vào ô “Dán cURL” bên dưới → Create account', ' gateway tự bóc cookie + wsUrl + csrf và mã hoá vào vault.'))),
     el('div', { class: 'form-stack' },
-      el('div', { class: 'drawer-section-title' }, 'Cách 2 — dán tay 2 giá trị'),
+      el('div', { class: 'drawer-section-title' }, 'Option 2 — paste two values by hand'),
       el('ol', { class: 'help' },
         step(1, 'Cookie', ' filter “qbsproxy” → click 1 request → Headers → Request Headers → copy giá trị header “cookie”. Phải ĐẦY ĐỦ: thiếu aws-ds-access-token sẽ bị AWS trả 302.'),
         step(2, 'WebSocket URL', ' filter “WS” → chuột phải ChatBidirectionalStream → Copy → Copy URL. URL phải có “workingSessionId=” và “mbtc=”.'),
@@ -2167,7 +2247,7 @@ function openAddAccountDialog() {
   const proxy = el('input', { id: 'new-account-proxy', type: 'text', placeholder: 'http://user:pass@host:8080' });
   const concurrency = el('input', { id: 'new-account-concurrency', type: 'number', min: '1', max: '8', value: '2' });
 
-  const keeperButton = btn('Sign in & auto-import với Chrome', () => runKeeperSignIn(), { class: 'compact primary' });
+  const keeperButton = btn('Sign in & auto-import with Chrome', () => runKeeperSignIn(), { class: 'compact primary' });
 
   /**
    * The whole keeper sign-in flow, kept as a named function so a blocker dialog can RESUME it after
@@ -2269,7 +2349,7 @@ function openAddAccountDialog() {
         }, { class: 'compact primary', id: 'inline-arm' })
         : false,
       retryable
-        ? btn('Kiểm tra lại', async () => {
+        ? btn('Check again', async () => {
           await freshenKeeper();
           paintKeeperBanner();
         }, { class: 'compact quiet', id: 'inline-recheck' })
@@ -2302,19 +2382,20 @@ function openAddAccountDialog() {
     description: 'Account chỉ chạy được live khi có phiên trình duyệt. Có keeper thì 1 nút; không thì dán cURL (1 lần copy).',
     confirmLabel: 'Create account',
     content: [
-      addAccountGuide(),
+      // Folded (plan §9.2): the manual walkthrough is onboarding help, not part of the form.
+      fold('add-account-guide', 'How to get a session without the keeper', addAccountGuide()),
       el('section', { class: 'form-stack' },
-        el('div', { class: 'drawer-section-title' }, 'Cách 0 — keeper tự mở Chrome và import'),
+        el('div', { class: 'drawer-section-title' }, 'Option 0 — keeper opens Chrome and imports'),
         keeperBannerSlot,
         keeperButton),
       el('div', { class: 'form-grid' },
-        el('label', {}, 'Tên account (label)', label),
+        el('label', {}, 'Account name (label)', label),
         el('label', {}, 'Per-account concurrency (1–8)', concurrency),
-        el('label', {}, 'Dán cURL (cách 1 — khuyến nghị)', curl),
-        el('label', {}, 'Browser cookie (cách 2)', cookie),
-        el('label', {}, 'WebSocket URL (cách 2)', wsUrl),
-        el('label', {}, 'Session / access token (không bắt buộc)', token),
-        el('label', {}, 'Outbound proxy (không bắt buộc)', proxy)),
+        el('label', {}, 'Paste cURL (option 1 — recommended)', curl),
+        el('label', {}, 'Browser cookie (option 2)', cookie),
+        el('label', {}, 'WebSocket URL (option 2)', wsUrl),
+        el('label', {}, 'Session / access token (optional)', token),
+        el('label', {}, 'Outbound proxy (optional)', proxy)),
     ],
     onConfirm: async () => {
       const pastedCurl = curl.value.trim();
@@ -2602,7 +2683,7 @@ async function loadSessionStatus(accountId, slot) {
 
     slot.append(
       el('div', { class: 'form-stack' },
-        el('label', {}, 'Nhanh nhất: dán "Copy as cURL" (DevTools → Network → WS → chuột phải → Copy as cURL)', curlField),
+        el('label', {}, 'Fastest: paste "Copy as cURL" (DevTools → Network → WS → right-click → Copy as cURL)', curlField),
         el('span', { class: 'help' }, 'Chỉ cần 1 lần copy: cookie + wsUrl + csrf đều được bóc ra. Thiếu ô này thì dán tay bên dưới.'),
         el('label', {}, 'Cookie header', cookieField),
         el('label', {}, 'CSRF token (optional)', csrfField),
@@ -2644,7 +2725,7 @@ async function loadSessionStatus(accountId, slot) {
               toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
             }
           }, { class: 'compact quiet', title: 'Xoá cache/shader/crash data, giữ lại cookie SSO + device trust' }),
-          btn('Xoá profile Chrome', async () => {
+          btn('Delete Chrome profile', async () => {
             try {
               await api('/admin/api/keeper/profile/reset', { method: 'POST', data: { accountId } });
               toast('Đã xoá profile Chrome của account này — lần đăng nhập sau sẽ bắt đầu sạch.', 'teal');
@@ -2666,12 +2747,12 @@ async function loadSessionStatus(accountId, slot) {
             // Review R36: the primary sign-in is `seed` — a clean Chrome with NO debug socket, because
             // that is the only shape Google accepts for a fresh authentication. Two phases: sign in,
             // close the window, keeper harvests on the same profile.
-            ? btn('Đăng nhập (Chrome)', () => requestKeeperSignInPrimary(accountId), { class: 'compact primary' })
+            ? btn('Sign in (Chrome)', () => requestKeeperSignInPrimary(accountId), { class: 'compact primary' })
             : false,
           keeperAvailable()
             // Single-phase re-auth for a profile that already holds a Google session (or a non-Google
             // IdP). The keeper refuses it on a fresh profile, so it can no longer cause the block.
-            ? btn('Thử nhanh (CDP)', () => requestKeeperCdp(accountId), { class: 'compact quiet' })
+            ? btn('Quick test (CDP)', () => requestKeeperCdp(accountId), { class: 'compact quiet' })
             : false),
         el('span', { class: 'help' },
           'Đăng nhập (Chrome): keeper mở Chrome sạch (không cổng debug) — bạn login + MFA, ĐÓNG cửa sổ '
@@ -2830,7 +2911,7 @@ function renderPage() {
   if (S.route === 'keys') return keysPage();
   if (S.route === 'settings') return settingsPage();
   if (S.route === 'playground') return playgroundPage();
-  return renderDiagnostics();
+  return overviewPage();
 }
 
 /**
@@ -2846,7 +2927,7 @@ function updateContent({ focusId = null } = {}) {
 function render() {
   if (!S.authenticated) { renderLogin(); return; }
 
-  const base = `${location.origin}/v1`;
+  const base = gatewayBaseUrl();
   const topbar = el('header', { class: 'topbar' }, brand(true), desktopNavigation(),
     el('div', { class: 'toolbar' },
       el('div', { class: 'endpoint-pill', id: 'topbar-endpoint' },
@@ -2854,7 +2935,7 @@ function render() {
         mono(base),
         btn('Copy', () => copy(base), { class: 'compact quiet' })),
       btn([icon('playground'), 'Playground'], () => goto('playground'), { class: `topbar-shortcut quiet${S.route === 'playground' ? ' is-active' : ''}` }),
-      btn([icon('requests'), 'Diagnostics'], () => goto('diagnostics'), { class: `topbar-shortcut quiet${S.route === 'diagnostics' ? ' is-active' : ''}` }),
+      btn([icon('models'), 'Client setup'], () => goto('models'), { id: 'shortcut-models', class: `topbar-shortcut quiet${S.route === 'models' ? ' is-active' : ''}` }),
       S.authRequired && btn(icon('logout'), logout, { class: 'icon-button quiet', 'aria-label': 'Sign out' })));
 
   const main = el('main', { id: 'main', class: 'main', tabindex: '-1' },
@@ -2862,7 +2943,6 @@ function render() {
       el('div', {}, el('h1', { id: 'page-title', tabindex: '-1' }, {
         overview: 'Overview', accounts: 'Accounts', sessions: 'Sessions', models: 'Models',
         requests: 'Requests', keys: 'API keys', settings: 'Settings', playground: 'Playground',
-        diagnostics: 'Diagnostics',
       }[S.route]), el('p', {}, DESCRIPTIONS[S.route])),
       el('div', { class: 'actions' }, routeActions())),
     el('div', { id: 'page-error', hidden: !S.error, role: 'alert', class: 'notice rose page-error' },
@@ -2939,15 +3019,17 @@ async function refreshDiagnostics() {
     const diagnostics = await api('/admin/api/diagnostics');
     S.diagnostics = diagnostics;
     S.telemetry = diagnostics.modelTelemetry ?? S.telemetry;
-    if (S.route === 'diagnostics') updateContent();
+    // Repaint only the diagnostics block: a full updateContent() would rebuild the settings form and
+    // throw away an unsaved draft (the reason this was a page of its own once).
+    renderInto($('diagnostics-body'), diagnosticsContent());
   } catch (err) { toast(err.message); }
 }
 
 /* ---------- Session ---------- */
 
 async function bootstrap() {
-  const route = (location.hash || '').replace('#', '');
-  if (DESCRIPTIONS[route]) S.route = route;
+  const route = resolveRoute(location.hash);
+  if (route) S.route = route;
 
   let session = null;
   try {
@@ -2971,11 +3053,14 @@ async function bootstrap() {
 }
 
 window.addEventListener('hashchange', () => {
-  const route = (location.hash || '').replace('#', '');
-  if (DESCRIPTIONS[route] && route !== S.route) {
-    S.route = route;
-    render();
-  }
+  const raw = (location.hash || '').replace('#', '');
+  const route = resolveRoute(raw);
+  if (!route) return;
+  const changed = route !== S.route;
+  S.route = route;
+  // Canonicalise a retired hash so a bookmark does not keep re-resolving on every reload.
+  if (location.hash !== `#${route}`) location.hash = route;
+  if (changed || ROUTE_ALIASES[raw]) render();
 });
 
 // While a keeper run is alive, a light poll keeps the banner truthful even if the operator closed

@@ -1,6 +1,8 @@
 # HANDOFF — trạng thái dự án `quick-app2api` (để làm tiếp lần sau)
 
 > Cập nhật cuối: **2026-12-10 (R43)** · **live mode ĐÃ CHẠY THẬT với AWS Quick** (turn thật, usage thật, quota thật).
+> 🆕 **(2026-12-13) §32 — UI parity `quick` ← `gemini`: 3 quyết định ĐÃ CHỐT và ĐÃ THI CÔNG XONG**
+> (plan + kết quả: [`UI_PARITY_PLAN.md`](UI_PARITY_PLAN.md) §9·§11). 275/275 test · lint OK · `npm run ui:smoke` PASS.
 > **Bắt đầu phiên mới ⇒ đọc §31** (bàn giao R43: việc còn lại theo thứ tự, quyết định cần operator, bẫy).
 >
 > 🟢 **R42 (2026-12-10) — ĐỢT §25 ĐÓNG HẲN, VÀ CODE ĐƯỢC ĐÓNG BĂNG.** Operator restart (`npm start`) +
@@ -108,7 +110,7 @@
 | Session TTL | Vault persist **`sessionExpiresAt`** (hạn của riêng `aws-ds-access-token`, ≈12h) từ jar CDP của keeper; hiện ở Sessions/`/admin/api/sessions`; `null` = unknown (paste cURL) (§26.3) |
 | TTL journal | `ttl-events.jsonl` **tắt ghi mặc định** (`QUICK_TTL_JOURNAL=1` để bật) — samples không dùng được tới khi `lastSuccessAt` persist (§26.5) |
 | Lint | `npm run lint` = `check-syntax` (**từng** file: `node --check a b` chỉ kiểm `a`) + `check-dead-imports` (§26.4) |
-| Admin UI | **9 trang**: Overview · Accounts · Sessions · Models · Requests · Keys · Settings (+ panel MCP) · Playground · Diagnostics |
+| Admin UI | **7 route + Playground**: Overview · Accounts · Sessions · Models · Requests · Keys · Settings. ⚠️ **[ĐÍNH CHÍNH 2026-12-13]** câu cũ "9 trang ... + Diagnostics" **SAI sau §32**: `diagnostics` không còn là trang (gộp vào Settings → fold "Advanced", alias `#diagnostics`→`#settings`); route luôn-hiện chỉ còn 7, topbar = pill Base URL + **Client setup** (→ Models) + Playground. Xem **§32**. |
 | Admin API | overview · diagnostics · sessions · models(+`sessionTtl`) · requests(+DELETE) · mcp · settings · accounts(+quota/test/session) · keys |
 | Health | `/health` = liveness thuần (0 I/O) · `/ready` = additive `keeper:{configured,reachable,authOk,lastError}` — `lastError` = `{code,reason,at}` đã redact, `null` khi sạch (§18.3, §24.3-4) |
 | Model attribution | strict-thiếu-map ⇒ **chết lúc boot** với message actionable (§18.1); so sánh theo **alias target** (`quick-research`→`quick-pro`) nên strict không giết oan request alias (§27.6) |
@@ -117,7 +119,7 @@
 | Giao diện | `styles.css` là **subset** của `gemini-app2api` (thiếu đúng 9 dòng `.oauth-manual-*` — tính năng quick không có). ⚠️ Câu cũ "MD5-identical / 106/106 class" **SAI**, đính chính + số đo ở **§29.7** |
 | Extensions | `npm run test:extensions` chỉ kiểm: `package-meta.json` có `type:"module"`, 0 dependency, **entry file tồn tại** — **không chạy** extension nào. "5 extension PASS" = *entry-only*; quick **không có** test extension (gemini có 10 file). Xem **§29.7** |
 | Account dummy | **không còn** — chỉ seed `synthetic-acc-1` khi chạy ephemeral (`GATEWAY_DATA_DIR=none`) |
-| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. `git init` **đã làm** (`23bc2df`); còn 1 việc tuỳ chọn (§29.5) |
+| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. `git init` **đã làm** (`23bc2df`); còn 1 việc tuỳ chọn (§29.5). ⚠️ **[CẬP NHẬT 2026-12-13]** đã dùng **waiver §32**: chỉ mở `src/admin-v2/` (+ test pin chuỗi + 2 script mới). `src/server.mjs`, auth, `/admin/api/*`, `/v1`, `/mcp`, keeper sidecar **vẫn đóng băng**. |
 
 ### 0.2 Trạng thái máy này (lúc bàn giao)
 
@@ -2450,3 +2452,102 @@ Research ARN — đã chốt **KHÔNG LÀM**) · `§29.4` (bảng đóng băng: 
 | Hồi sinh account chết (3 mức) | **§29.8** |
 | Model mạnh nhất theo từng account | **§29.9** |
 | Quyết định đóng băng + 3 dấu hiệu mở lại | **§29.2, §29.4** |
+
+---
+
+## 32. UI PARITY `gemini-app2api` → `quick-app2api` — CHỐT + ĐÃ THI CÔNG (2026-12-13)
+
+> Kế hoạch đầy đủ + kết quả thi công: [`UI_PARITY_PLAN.md`](UI_PARITY_PLAN.md). Mục này ghi **quyết định**
+> để phiên sau không mở lại tranh luận.
+>
+> ✅ **ĐÃ THI CÔNG XONG bước 0–8** (2026-12-13): `npm test` **275/275**, `npm run lint` OK (77 file),
+> `npm run ui:smoke` **PASSED 0 failure**, CSS chết **−212 selector / −25.4 KB** (0 dependency mới).
+> Gate mới: `scripts/ui-smoke.mjs` (CDP) + `scripts/prune-dead-css.mjs`. Chi tiết + 4 đính chính số liệu
+> (26 chuỗi chứ không phải 21; `keeperPanel` chỉ 1 lần; `section-fold` được giữ; 2 test pin chuỗi đã cập nhật)
+> ở plan **§11**. Test cũ pin nhãn tiếng Việt đã sửa theo D1, guard hình dạng không bị nới.
+>
+> Nguồn: 3 vòng thảo luận độc lập — **Neon** (Gemini, lens product/UX) + **Opus** (AWS Quick, lens code/IA),
+> cả hai nhận cùng một gói bằng chứng đo từ source. Ba lần "sự thật" ban đầu của tôi **bị chính phép đo bác bỏ**
+> và đã đính chính trong plan §6 — đừng dùng lại các con số cũ (141 class CSS chết, 7 nhãn VI, "Diagnostics tách request").
+
+### 32.0 TRẠNG THÁI THI CÔNG (2026-12-13) — bước 0–8 XONG
+
+> Kế hoạch gốc: `UI_PARITY_PLAN.md` §7 · Kết quả chi tiết + đính chính: `UI_PARITY_PLAN.md` **§11**.
+> Nguyên tắc đã giữ: **bước 0 (harness CDP) làm trước**, và mỗi bước có một phép đo riêng. Không thêm
+> dependency nào (`dependencies` vẫn `{}`).
+
+#### Cổng kiểm chứng đã chạy (đo, không suy đoán)
+
+| Gate | Kết quả |
+|---|---|
+| `npm test` | **275/275 PASS** (0 fail, 18.4 s) |
+| `npm run lint` | OK — **77 file** (`check-syntax` từng file + `check-dead-imports`) |
+| `npm run ui:smoke` | **PASSED — 0 failure** (9 route + alias `#diagnostics` + 3 fold + 3 caller `updateContent`, 0 console error) |
+| Mutation test của harness | Trả lại `$('page-content').replaceChildren(renderPage())` ⇒ harness **ĐỎ** đúng 2 đường (`accounts · status combobox`, `models · client setup tabs`) với `[object HTMLDivElement]`; revert ⇒ xanh. Harness **không** phải đồ trang trí |
+| `npm run css:prune` | **−212 selector / −25.4 KB** (72 876 → 47 426 B); chạy lần 2 = **0 removed** (idempotent) |
+
+#### Đã thay đổi gì (theo bề mặt)
+
+| Bề mặt | Trước | Sau |
+|---|---|---|
+| Topbar | pill Base URL + Playground + **Diagnostics** | pill Base URL + Playground + **Client setup** (→ Models) |
+| Overview | 5 panel phẳng, có `quickConnectPanel` | Gateway · 3 tile sức khoẻ · **Recent requests (5 dòng, kèm count + `All requests →`)** · Model telemetry · **fold "Status details & monitoring"** (upstream details + 3 tile còn lại) |
+| Models | `quickConnectPanel` **và** panel "Client setup" (2 khối) | **1 panel `Client setup`** canonical (URL + Copy + preset tabs + Copy example + link Keys) · canonical models · **fold** per-account verification |
+| Keys | strip + pointer | strip + `Client setup →` |
+| Settings | `mcpPanel` có Copy HTTP/stdio config | status + tool list + pointer `Client config →` · **fold "Advanced"** { Runtime facts · Refresh diagnostics · `#diagnostics-body` } |
+| `#diagnostics` | route ẩn + dump thô | **alias → `#settings`** (mở sẵn Advanced, hash canonical hoá) |
+| Accounts dialog | `addAccountGuide` luôn mở | **fold** "How to get a session without the keeper" |
+| Chuỗi UI | EN + 26 chuỗi VI ở vị trí chrome | **EN cho chrome/label**, VI cho prose (quy ước D1 §32.1) |
+| CSS | 2 691 dòng, nhiều block chết | 1 731 dòng |
+
+#### File/thành phần mới (đã vào `CHECKED_FILES` của lint)
+
+- `scripts/ui-smoke.mjs` → `npm run ui:smoke`. Gateway **phụ** ephemeral (`GATEWAY_DATA_DIR=none`,
+  `QUICK_TRANSPORT=synthetic`, port ngẫu nhiên) + Chrome profile tạm (`--headful` để xem). Không chạm
+  AWS/credential; `Network.setCacheDisabled` để không bị bẫy cache `app.js` (§30.3).
+- `scripts/prune-dead-css.mjs` → `npm run css:prune` (`--write` để áp dụng). Xoá theo **selector**, chỉ
+  xoá rule khi **mọi** selector chết; phần sống giữ nguyên từng byte.
+- Trong `app.js`: `gatewayOrigin()/gatewayBaseUrl()/gatewayMcpUrl()` · `fold()` + `S.folds` ·
+  `ROUTE_ALIASES` + `resolveRoute()` · `requestRows()` · `recentRequestsPanel()` · `clientSetupPanel()` ·
+  `diagnosticsContent()`.
+
+#### Còn lại / chưa làm (không chặn)
+
+1. **2 endpoint mồ côi** `GET /admin/api/accounts/login/status`, `GET /admin/api/sessions/stats` — **chưa xoá**
+   (đúng D3: việc backend, ngoài waiver). Ghi ở plan §11.4; xoá khi mở băng `server.mjs`.
+2. Drawer chưa được harness test vì pool synthetic rỗng (không có row để click) ⇒ chỉ ghi chú, không fail.
+   Muốn test thật: seed 1 account vào data dir tạm.
+3. `#diagnostics` không còn trong `DESCRIPTIONS` ⇒ harness ghi chú "alias unreachable before it resolves";
+   alias vẫn được assert riêng.
+4. **Chưa commit** (thời điểm ghi): 7 file sửa + 3 file mới trong working tree.
+
+### 32.1 Ba quyết định (cả hai reviewer đồng thuận)
+
+| # | Quyết định | Chốt | Đo được |
+|---|---|---|---|
+| D1 | **Ngôn ngữ** | **Quy ước tách, KHÔNG dịch 148 dòng**: chrome/label (button, heading, label, `<option>`, nav, badge) = **English**; prose (help, lỗi, hướng dẫn sửa, thân dialog, toast) = **tiếng Việt**. Chỉ sửa **21 chuỗi literal** ở vị trí chrome (danh sách + bản dịch ở plan §9.1) | 148 dòng có dấu VI; 21 chuỗi ở vị trí chrome (9 button · 6 heading · 4 label · 2 option) |
+| D2 | **Progressive disclosure** | **(b)**: port `fold()` (~12 dòng, CSS `.section-fold` đã có sẵn) + fold **đúng 3 chỗ** (Overview "Upstream details" · Models "per-account verification" · Accounts "addAccountGuide") + "Recent requests" 5 dòng **bắt buộc kèm count + link "All requests →"** | ≈47 dòng frontend, 0 dòng backend, 0 request mới |
+| D3 | **2 endpoint mồ côi** (`GET /admin/api/accounts/login/status`, `GET /admin/api/sessions/stats`) | **Ghi tài liệu ngay, xoá ở commit backend riêng khi hết đóng băng. KHÔNG viết test pin** (pin dead code = upkeep vĩnh viễn + biến việc xoá thành "phá hợp đồng") | 0 consumer ở `src/`, `test/`, `scripts/`, `bin/`; cả hai nằm sau `security.assertAdminAuthorized` (`server.mjs:695`) ⇒ không phải lỗ bảo mật |
+
+### 32.2 Điều kiện tiên quyết (cả hai cùng từ chối nếu thiếu)
+
+**Bước 0 của plan (script `scripts/ui-smoke.mjs`, CDP, không thêm dependency) là điều kiện tiên quyết**
+— ✅ **đã có và đã chạy** (§32.0). Giữ nguyên hiệu lực cho mọi đợt sửa UI sau này: chưa có harness thì đừng
+chạm fold/dialog keeper.
+Opus từ chối fold `addAccountGuide` khi chưa có assertion; Neon từ chối "full parity/setup journey".
+Không có bước 0 ⇒ không chạm bước 5–7. Opus cũng cắt: **không sửa chuỗi nào bên trong
+`keeperWaitForSession` / `keeperPreflight`** (53/148 dòng, code mong manh nhất — và theo D1 chúng vốn đã đúng).
+
+### 32.3 Ranh giới đóng băng cho đợt này
+
+Chỉ mở `src/admin-v2/`. **Vẫn đóng băng**: `src/server.mjs` (kể cả 2 endpoint known-dead), mọi hợp đồng
+`/admin/api/*`, `/v1`, `/mcp`, auth, keeper sidecar, timer/polling, và ~128 dòng prose tiếng Việt trong luồng
+keeper/OAuth. Đây là **thay đổi phạm vi do operator chủ động**, KHÔNG phải nới tiêu chí §31.3 — nếu chưa muốn
+mở băng thì chỉ làm **bước 0–2 + bước 8** (harness, helper URL, 21 chuỗi, CSS chết): không đổi hành vi nào.
+
+### 32.4 Bẫy riêng của đợt này
+
+- `ROUTES` ↔ `DESCRIPTIONS` ↔ map tiêu đề trong `render()` là **3 chỗ phải khớp**; xoá `diagnostics` mà quên alias `#diagnostics` → `goto`/`hashchange` **render nhầm trang, im lặng** (§30.7).
+- Panel render 2 lần ⇒ **trùng `id` + trùng listener**. Gate bắt buộc: `rg -o 'id[=:] ?"\w+' | sort | uniq -d` phải rỗng.
+- Đừng xoá `section-fold`/`journey-steps` ở bước 8 nếu bước 7 chưa xong — chúng **sống lại** khi port `fold()`.
+- `segmented` **có** dùng (3 lần) dù nằm trong danh sách "chết" của phép grep ngây thơ.

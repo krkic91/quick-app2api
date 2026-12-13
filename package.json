@@ -37,7 +37,9 @@
     "keeper": "node scripts/keeper.mjs",
     "keeper:armed": "node scripts/keeper-armed.mjs",
     "keeper:init": "node scripts/keeper-init.mjs",
-    "mcp:smoke": "node scripts/mcp-smoke.mjs"
+    "mcp:smoke": "node scripts/mcp-smoke.mjs",
+    "ui:smoke": "node scripts/ui-smoke.mjs",
+    "css:prune": "node scripts/prune-dead-css.mjs"
   },
   "dependencies": {},
   "devDependencies": {}

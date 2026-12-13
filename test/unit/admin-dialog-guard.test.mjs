@@ -180,7 +180,8 @@ test('R22: arm state cannot be clobbered by a slow fetch, timers are cleaned up,
   // A2 — showModal on an already-open dialog throws InvalidStateError.
   assert.match(appJs, /if \(!dialog\.open\) dialog\.showModal\(\);/, 'never call showModal on an open dialog');
   // A3 — a failed arm must surface inline, not close silently.
-  assert.match(appJs, /Arm thất bại/, 'arm failure needs inline feedback');
+  // HANDOFF §32 (D1): headings are chrome, so this heading is English now.
+  assert.match(appJs, /Arm failed/, 'arm failure needs inline feedback');
 
   // B — armed has a known end time: one timer, not a poll.
   assert.match(appJs, /until - Date\.now\(\) \+ 500/, 'schedule a single exact expiry timer');
@@ -191,7 +192,8 @@ test('R22: arm state cannot be clobbered by a slow fetch, timers are cleaned up,
   assert.match(appJs, /keeperBannerTimers\.length = 0;/, 'timers must be cleared on close');
 
   // D1/D2 — recovery + guidance copy exist.
-  assert.match(appJs, /Đăng nhập lại/, 'a sessionless record needs a retry CTA');
+  // Button label → English under the §32 D1 rule; the prose assertions below stay Vietnamese.
+  assert.match(appJs, /Sign in again/, 'a sessionless record needs a retry CTA');
   assert.match(appJs, /Chrome vừa mở trên máy này/, 'tell the operator where Chrome appeared');
   assert.match(appJs, /ĐỪNG đóng Chrome/, 'tell the operator not to close Chrome during harvest');
 });
