@@ -1507,3 +1507,48 @@ Và mutation phải **làm đỏ** test khi: đổi `<=` thành `<`, bỏ lời 
 > **Bài học lần thứ 12:** đề xuất "6 dòng ở hydration" của tôi nghe rất gọn và **sai** — nó chỉ dời lỗi từ
 > boot sang "12h sau, trong RAM". Cả hai reviewer độc lập chỉ ra cùng một chỗ trong một lượt đọc. Một lần
 > nữa: **thứ tôi tự tin nhất là chỗ chưa được đo.**
+
+### 34.10 ĐÃ THI CÔNG A (2026-12-13) — soft-skip theo `sessionExpiresAt`
+
+> Operator duyệt A. Phạm vi mở băng đúng như đã trình: `state.mjs` + 2 chỗ ghi session trong
+> `server.mjs`. **`pool.mjs`: 0 dòng. Auth middleware: 0 dòng. `hydrate()`: 0 dòng.**
+
+| File | Thay đổi | Dòng |
+|---|---|---|
+| `src/gateway/state.mjs` | `DEFAULT_SESSION_SKEW_MS` (15'), `SESSION_SKEW_MS` (env `QUICK_SESSION_SKEW_MS`, giá trị xấu ⇒ rơi về mặc định, **không** về 0), hàm thuần `isSessionExpiringSoon(record,{now,skewMs})`, 1 lời gọi trong `isAccountEligible`; loại `sessionExpiresAt` khỏi `serializeCredentials` | ~40 (nhiều comment) |
+| `src/server.mjs` | mirror `sessionExpiresAt` vào RAM ở **2** đường ghi session: `importBrowserSession` + `hydrateStoredSessions`. **Không** quyết định gì ở boot | ~8 |
+| `src/admin-v2/app.js` | `sessionExpiryWarning()` trên trang Sessions (ngưỡng **60'**, khác skew 15' — xem dưới) + `latencyP99()` in p99 để lần sau chỉnh skew bằng số | ~45 |
+| `test/unit/s34-session-expiry-skip.test.mjs` | 9 test | 240 |
+
+**Vì sao 2 ngưỡng khác nhau:** skew 15' trả lời *"đã quá muộn để bắt đầu một turn chưa?"*; cảnh báo 60'
+trả lời *"còn kịp làm gì không?"*. Dùng cùng một số thì hoặc là làm phiền, hoặc là báo quá muộn.
+
+**Soft-skip, không phải cứng** (xem `isSessionExpiringSoon`): `null`/`NaN`/`0` = **không biết** ⇒
+**không** skip. `reauth_required` giữ đúng **một** tác giả: câu trả lời thật của AWS (302/401).
+
+**Gate:** `npm test` **294/294** · lint OK (78 file) · `ui:smoke` PASSED (trang Sessions render 2 children).
+
+**Mutation test (5/5 bị bắt, mỗi ca bị bắt bởi đúng assertion của nó):**
+
+| Mutation | Kết quả |
+|---|---|
+| `<=` → `<` (biên) | 🔴 `the boundary itself must skip (\`<=\`, not \`<\`)` |
+| bỏ lời gọi trong `isAccountEligible` | 🔴 `a session inside the skew must not be routed` |
+| bỏ nhánh giá trị không hợp lệ | 🔴 `sessionExpiresAt=null must be treated as unknown, not as expired` |
+| hydration thôi mirror | 🔴 giá trị `undefined` thay vì `1800021600000` |
+| `credentials.json` giữ lại `sessionExpiresAt` | 🔴 `the SessionVault owns this number` |
+
+> ⚠️ **Lỗi thật thứ 2 phát hiện trong lúc làm:** `counts.requests` của `export-diagnostics` (§33) đọc
+> `S.requests?.requests` — **key không tồn tại**; journal trả `{ entries, size }`. Nghĩa là field đó đã
+> ship ở trạng thái **luôn `null`** và không test nào bắt. Đã sửa (`size ?? entries.length`) và **pin bằng
+> test** (`doesNotMatch /S\.requests\?\.requests/`) — để lần sau không ai đọc nhầm key lần nữa.
+
+### 34.11 Việc còn lại của A (chưa làm, có lý do)
+
+| # | Việc | Vì sao chưa |
+|---|---|---|
+| 1 | Reason riêng `ALL_SESSIONS_EXPIRING` thay vì `no_eligible_accounts_available` | cần sửa `pool.mjs` (đóng băng). Hiện rơi vào nhánh `abort` **có sẵn** ⇒ vẫn an toàn, chỉ kém đặc hiệu |
+| 2 | Cảnh báo trên **Overview** (không chỉ Sessions) | cần `sessionExpiresAt` trong payload accounts ⇒ `serializePublicState` (server.mjs). Sessions đã đủ để thấy; làm sau |
+| 3 | p99 thật để chỉnh skew | phải để trang Requests chạy vài ngày; UI đã in p99 nên **tự trả lời** |
+| 4 | Skew theo p99 (thay vì biên 15') | chờ #3 |
+| 5 | `npm run login` CLI (phương án B) | chưa duyệt; không cần đóng băng |
