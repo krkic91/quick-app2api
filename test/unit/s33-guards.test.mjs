@@ -44,11 +44,15 @@ function ownerAt(code, lineNumber) {
 }
 
 /**
- * `freePort()` is the one legitimate exception: it binds a port, closes it immediately and never
- * fetches it, so there is nothing to rendezvous with. Everything else must go through `listenLocal()`
- * (test/helpers/loopback.mjs), which does not return until a real TCP connect succeeded.
+ * The legitimate exceptions, and both are the same shape: bind a port, close it immediately, never fetch
+ * it — so there is nothing to rendezvous WITH.
+ *   - `freePort()`  → "give me a number the OS says is free" (oauth-loopback's redirect port).
+ *   - `deadLoopback()` → the deliberate inverse: a loopback URL nobody listens on, used by the §34.15
+ *     CLI tests to force the "gateway is down" branch without stopping the real gateway.
+ * Everything else must go through `listenLocal()` (test/helpers/loopback.mjs), which does not return
+ * until a real TCP connect succeeded.
  */
-const ALLOWED_OWNERS = new Set(['freePort']);
+const ALLOWED_OWNERS = new Set(['freePort', 'deadLoopback']);
 
 test('§33: no test does `listen(0)` then fetches — every fixture goes through listenLocal()', async () => {
   const offenders = [];

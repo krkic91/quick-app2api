@@ -85,6 +85,9 @@ export const CHECKED_FILES = [
   'scripts/live-acceptance.mjs',
   'scripts/live-bind.mjs',
   'scripts/live-import.mjs',
+  // §34.15: the dual-mode login CLI. It writes the vault when the gateway is down, which makes it a
+  // first-party source file by any measure — and the V3 test fails if a new script is not listed here.
+  'scripts/login.mjs',
   'scripts/lib/cdp-cookies.mjs',
   'scripts/mbtc-from-cdp.mjs',
   'scripts/mbtc-scan.mjs',

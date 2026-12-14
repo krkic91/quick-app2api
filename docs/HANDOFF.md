@@ -1628,3 +1628,42 @@ concurrency, dưới tier).
 
 **Việc vận hành vẫn nên làm (0 code):** giãn giờ harvest ≥3 giờ/account để ca "cả pool cùng hết hạn" hiếm
 — fallback là lưới an toàn, không phải lý do để harvest dồn.
+
+### 34.15 ĐÃ THI CÔNG **B** — `npm run login` (CLI hai chế độ)
+
+> Cả hai reviewer đặt **một điều kiện** cho B: *"chỉ đáng làm nếu tái sử dụng trực tiếp logic hiện có"*
+> (Neon) và *"cần lock khi gateway đang chạy, hot-reload qua API thay vì ghi file"* (Opus). Bản thi công
+> giữ đúng cả hai.
+
+```
+npm run login -- --status                        # phiên nào sắp/đã hết hạn, gateway có đang chạy không
+npm run login -- --account main                  # gateway UP: chụp từ Chrome debug port (delegate live:bind)
+npm run login -- --account main --curl curl.txt   # UP hoặc DOWN: nhập từ cURL
+npm run login -- --account main --create          # chỉ khi gateway UP
+```
+
+| Chế độ | Hành vi | Vì sao an toàn |
+|---|---|---|
+| **Gateway UP** | **spawn** `live-import.mjs` / `live-bind.mjs` với args truyền thẳng | **Không có bản sao thứ hai** của logic push; process đang chạy sở hữu vault ⇒ **hot-reload**, không ghi file sau lưng nó |
+| **Gateway DOWN** | `StateStore.withLock()` → `SessionVault.put()` | Giữ đúng `runtime.lock` mà gateway dùng ⇒ `npm start` chạy song song không chen được. **Chỉ** nhận `--curl`: chụp từ Chrome cần bộ CDP của `live:bind`, nhân bản nó là cách hai luồng auth lệch nhau |
+| Gateway DOWN + không `--curl` | **Từ chối**, kèm 3 dòng hướng dẫn | Không "làm nửa việc" |
+| Gateway DOWN + account chưa tồn tại | **Từ chối** (`--create` bị bỏ qua) | Tạo account là `accounts.addAccount` — việc của gateway. Không viết writer thứ hai cho `state.json` |
+| `--dry-run` | In ra sẽ làm gì, **không ghi gì** (test khẳng định thư mục chỉ còn đúng file input) | |
+
+**Phát hiện thật khi chạy `--status` lần đầu** (chứng minh công cụ này có giá trị ngay):
+```
+acc_d7623d5b9cd7  EXPIRED   quá hạn (2026-12-14T05:30:31Z)  ← CẦN LOGIN
+acc_1094cfbec688  signed_in còn 655 phút
+acc_28bb7386cd64  signed_in còn 656 phút
+acc_dc68f3bce1c7  signed_in còn 688 phút
+```
+Trong khi `quick_quota` (đọc `authState` trong `state.json`) báo **"4 signed-in, 0 reauth"**. Tức: **pool
+summary nói dối** vì `authState` chỉ đổi sau khi AWS trả 302/401 — đúng cái lỗ §34.9 vá ở tầng routing, và
+`--status` là chỗ **nhìn thấy nó trước**.
+
+**Gate:** `npm test` **309/309** (3 lần liên tiếp 0 đỏ) · lint OK **79** file · `ui:smoke` PASSED ·
+**mutation 21/21** (18 cũ + 3 mới: CLI tự gọi admin API; ghi vault không lock; bỏ đăng ký `npm run login`).
+
+**Bẫy đã trả giá trong đợt này:** guard §33 (`no test does listen(0)`) **bắt ngay** helper `deadLoopback()`
+của test mới — đúng như thiết kế. Đã thêm vào allow-list **kèm lý do** (bind-rồi-đóng, không fetch), thay vì
+nới guard.

@@ -33,6 +33,7 @@
     "phase0:mbtc": "node scripts/mbtc-scan.mjs",
     "phase0:ws-audit": "node scripts/ws-handshake-audit.mjs",
     "live:import": "node scripts/live-import.mjs",
+    "login": "node scripts/login.mjs",
     "live:bind": "node scripts/live-bind.mjs",
     "keeper": "node scripts/keeper.mjs",
     "keeper:armed": "node scripts/keeper-armed.mjs",
