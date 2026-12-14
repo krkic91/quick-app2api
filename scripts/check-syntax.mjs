@@ -102,6 +102,10 @@ export const CHECKED_FILES = [
   'scripts/check-dead-imports.mjs',
   'scripts/check-syntax.mjs',
   'scripts/offline-contract-network-guard.mjs',
+  // §33: shared test helpers are CODE every fixture depends on, and `test/` is otherwise invisible to
+  // `npm run lint` (the completeness test only walks scripts/src/extensions). A broken helper would
+  // fail 10 files at once with a message that points at the fixture, not at the helper.
+  'test/helpers/loopback.mjs',
 ];
 
 /** @returns {Promise<{ file: string, message: string }[]>} */

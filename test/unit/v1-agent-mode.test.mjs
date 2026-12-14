@@ -39,6 +39,7 @@ import { AccountManager } from '../../src/gateway/accounts.mjs';
 import { AccountPool } from '../../src/gateway/pool.mjs';
 import { QuickProvider } from '../../src/quick-provider.mjs';
 import { createSyntheticQuickSuite, makeSseResponse } from '../../src/quick-wire/synthetic-adapter.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 /* ------------------------------------------------------------------ unit ---- */
 
@@ -226,8 +227,7 @@ async function startRecordingWs({ replyUsageModel = null } = {}) {
     });
     socket.on('error', () => {});
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
   const url = `ws://127.0.0.1:${port}/sn/account/1/wsproxy/service/x/operation/ChatBidirectionalStream`
     + '?workingSessionId=S1&awsAccountId=1&mbtc=TOK';
   return {

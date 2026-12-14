@@ -5,6 +5,7 @@ import { AccountPool } from '../../src/gateway/pool.mjs';
 import { QuickProvider } from '../../src/quick-provider.mjs';
 import { createGatewayServer } from '../../src/server.mjs';
 import { createSyntheticQuickSuite, makeSseResponse } from '../../src/quick-wire/synthetic-adapter.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 async function startTestServer(options = {}) {
   const synthetic = createSyntheticQuickSuite(options.syntheticOptions);
@@ -28,8 +29,7 @@ async function startTestServer(options = {}) {
     pool,
     apiKeys: options.apiKeys ?? ['test-key-123'],
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     synthetic,

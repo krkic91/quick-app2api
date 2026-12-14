@@ -12,6 +12,7 @@ import { AccountPool } from '../../src/gateway/pool.mjs';
 import { QuickProvider } from '../../src/quick-provider.mjs';
 import { createGatewayServer } from '../../src/server.mjs';
 import { createSyntheticQuickSuite, makeSseResponse } from '../../src/quick-wire/synthetic-adapter.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 test('M5 Standalone extensions: pi, opencode, openclaw, mcp, and cli work in-process', async () => {
   const piExt = createPiQuickExtension();
@@ -69,8 +70,7 @@ test('M5 stdio MCP bridge forwards JSON-RPC to gateway and refuses insecure non-
     fetchImpl: synthetic.fetchImpl,
   });
   const server = createGatewayServer({ provider, pool, apiKeys: ['bridge-key'] });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
 
   try {
     const outputs = [];

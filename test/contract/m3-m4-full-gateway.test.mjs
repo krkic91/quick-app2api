@@ -6,6 +6,7 @@ import { QuickProvider } from '../../src/quick-provider.mjs';
 import { AdminSecurity } from '../../src/gateway/security.mjs';
 import { createGatewayServer } from '../../src/server.mjs';
 import { createSyntheticQuickSuite, makeSseResponse } from '../../src/quick-wire/synthetic-adapter.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 const TINY_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -30,8 +31,7 @@ async function startFullServer(options = {}) {
     adminSecurity,
     sessionVault: options.sessionVault ?? null,
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     synthetic,

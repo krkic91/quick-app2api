@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { WebSocketClient } from '../../src/quick-wire/ws-client.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 import {
   encodeQuickFrame,
   decodeQuickFrame,
@@ -117,8 +118,7 @@ async function startFakeQuickServer({ reply = ['Hel', 'lo'] } = {}) {
     socket.on('error', () => {});
   });
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
   return {
     url: `ws://127.0.0.1:${port}/sn/account/1/wsproxy/service/SpaceNeedleConversationService/operation/ChatBidirectionalStream?wsproxy-protocol=rpc-v2-cbor&mbtc=test`,
     received,
@@ -235,8 +235,7 @@ test('quick-live: a socket that closes with no output fails closed', async () =>
       socket.end(serverFrame(0x8, Buffer.from([0x03, 0xe8])));
     });
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
 
   try {
     const fetchImpl = createQuickLiveFetch({ cookie: 'sessionid=test', allowInsecureLoopback: true });

@@ -10,6 +10,7 @@ import { QuickProvider } from '../../src/quick-provider.mjs';
 import { AdminSecurity } from '../../src/gateway/security.mjs';
 import { createGatewayServer } from '../../src/server.mjs';
 import { createSyntheticQuickSuite } from '../../src/quick-wire/synthetic-adapter.mjs';
+import { listenLocal, fetchLoopback } from '../helpers/loopback.mjs';
 import { SessionVault } from '../../src/quick-wire/session-capture.mjs';
 import { createKeeper, createKeeperServer } from '../../src/keeper/server.mjs';
 
@@ -65,11 +66,11 @@ async function startFakeKeeper({ token = KEEPER_TOKEN, refuseRefresh = null } = 
     }
     res.writeHead(404).end();
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  // §33: the sidecar must actually answer before the gateway is pointed at it (§30.8 flake).
+  const { url } = await listenLocal(server);
   return {
     calls,
-    url: `http://127.0.0.1:${port}`,
+    url,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
 }
@@ -98,11 +99,10 @@ async function startGateway({ keeperUrl = 'http://127.0.0.1:1', dataDir }) {
       ? { configured: true, token: KEEPER_TOKEN, tokenSource: 'test', url: new URL(keeperUrl), error: null }
       : { configured: false, token: null, tokenSource: 'none', url: null, error: null },
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  const baseUrl = `http://127.0.0.1:${port}`;
+  // §33: rendezvous before the bootstrap request (see test/helpers/loopback.mjs).
+  const { url: baseUrl } = await listenLocal(server);
 
-  const sessionRes = await fetch(`${baseUrl}/admin/api/session`, { headers: { origin: baseUrl } });
+  const sessionRes = await fetchLoopback(`${baseUrl}/admin/api/session`, { headers: { origin: baseUrl } });
   const setCookie = String(sessionRes.headers.get('set-cookie') ?? '').split(';')[0];
   const { csrfToken } = await sessionRes.json();
 
@@ -1116,9 +1116,8 @@ test('add account: live mode never shows a sessionless record as healthy, and cl
     transport: { mode: 'quick-live', upstreamMode: 'live', transport: 'websocket' },
     keeperEndpoint: { configured: true, token: KEEPER_TOKEN, tokenSource: 'test', url: new URL('http://127.0.0.1:1'), error: null },
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
-  const sessionRes = await fetch(`${baseUrl}/admin/api/session`, { headers: { origin: baseUrl } });
+  const { url: baseUrl } = await listenLocal(server); // §33: rendezvous (§30.8)
+  const sessionRes = await fetchLoopback(`${baseUrl}/admin/api/session`, { headers: { origin: baseUrl } });
   const cookie = String(sessionRes.headers.get('set-cookie') ?? '').split(';')[0];
   const { csrfToken } = await sessionRes.json();
   const admin = (pathname, init = {}) => fetch(`${baseUrl}${pathname}`, {
@@ -1361,8 +1360,7 @@ test('R25: deleting an account best-effort-removes its Chrome profile and never 
       res.end(JSON.stringify({ ok: true, removed: true }));
     });
   });
-  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
-  const fakePort = fake.address().port;
+  const { port: fakePort } = await listenLocal(fake); // §33: rendezvous (§30.8)
   const gw2 = await startGateway({
     dataDir,
     keeperUrl: `http://127.0.0.1:${fakePort}`,
@@ -1409,8 +1407,8 @@ test('R26: deleting an account drops its vault entry; profile size/compact are e
       res.end(JSON.stringify({ ok: true, removed: true }));
     });
   });
-  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
-  const gw2 = await startGateway({ dataDir, keeperUrl: `http://127.0.0.1:${fake.address().port}` });
+  const { url: fakeUrl } = await listenLocal(fake); // §33: rendezvous (§30.8)
+  const gw2 = await startGateway({ dataDir, keeperUrl: fakeUrl });
   try {
     // A working session exists for acc-1 …
     await gw2.sessionVault.put('acc-1', { cookieHeader: COOKIE, wsUrl: VALID_WS_URL, upstreamAccountId: '123' });
@@ -1531,9 +1529,8 @@ test('keeper panel: a bare 401 from something else on the port is NOT read as a 
     res.writeHead(401, { 'content-type': 'text/plain' });
     res.end('Unauthorized');
   });
-  await new Promise((resolve) => squatter.listen(0, '127.0.0.1', resolve));
-  const { port } = squatter.address();
-  const gw = await startGateway({ keeperUrl: `http://127.0.0.1:${port}`, dataDir });
+  const { url: squatterUrl } = await listenLocal(squatter); // §33: rendezvous (§30.8)
+  const gw = await startGateway({ keeperUrl: squatterUrl, dataDir });
   try {
     const body = await (await gw.admin('/admin/api/keeper')).json();
     assert.equal(body.error.code, 'KEEPER_IMPERSONATOR');

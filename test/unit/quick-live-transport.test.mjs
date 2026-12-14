@@ -22,6 +22,7 @@ import {
   resolveUpstreamAccountId,
   QUICK_LIVE_INIT_KEY,
 } from '../../src/quick-wire/quick-live.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 /* ---------- fake wsproxy over a real socket (loopback only: the offline guard allows it) ---------- */
 
@@ -135,8 +136,7 @@ async function startFakeQuickServer({ reply = ['Hel', 'lo'], upgradeStatus = nul
     socket.on('error', () => {});
   });
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
   const tag = cookieTag ?? `srv${port}`;
   return {
     // WorkingSessionId/mbtc are present so the *same* shape works for the strict validator.

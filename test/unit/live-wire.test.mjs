@@ -5,6 +5,7 @@ import { resolvePath, hasValue } from '../../src/quick-wire/json-path.mjs';
 import { normalizeProfile, describeProfile, loadProtocolProfile } from '../../src/quick-wire/protocol-profile.mjs';
 import { LiveWireCodec, LiveConversationApi } from '../../src/quick-wire/live-wire.mjs';
 import { summarize } from './live-wire.helpers.mjs';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 test('json-path resolves dotted, indexed and quoted segments without throwing', () => {
   const payload = { a: { b: [{ c: 1 }] }, 'weird key': [{ v: 'x' }], n: null };
@@ -189,8 +190,7 @@ test('protocol profile: end-to-end turn through QuickProvider against a fake liv
     }
     res.writeHead(404).end();
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous, not just `listening` (§30.8)
 
   const profile = normalizeProfile({ ...BASE_PROFILE, baseUrl: `http://127.0.0.1:${port}` });
   const codec = new LiveWireCodec(profile);

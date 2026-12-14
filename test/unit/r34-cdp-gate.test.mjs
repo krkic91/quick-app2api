@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { listenLocal } from '../helpers/loopback.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 
@@ -225,8 +226,7 @@ test('R35: an unknown keeper mode is a 400, not a silent downgrade to headless r
       return { configured: true, token: 'x'.repeat(32), tokenSource: 'test', url: new URL('http://127.0.0.1:1') };
     },
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const { url: base } = await listenLocal(server); // §33: rendezvous (§30.8)
 
   const session = await fetch(`${base}/admin/api/session`, { headers: { origin: base } });
   const cookie = (session.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { listenLocal } from '../helpers/loopback.mjs';
 import {
   loadOAuthProfile,
   describeOAuthProfile,
@@ -43,8 +44,7 @@ async function startFakeProvider({
     }
     res.writeHead(404).end();
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
+  const { port } = await listenLocal(server); // §33: rendezvous (§30.8)
   return {
     origin: `http://127.0.0.1:${port}`,
     seen,
@@ -235,8 +235,7 @@ test('oauth auth flow: refresh_token grant rotates credentials and classifies pe
     res.writeHead(400, { 'content-type': 'application/json' })
       .end(JSON.stringify({ error: 'invalid_grant', error_description: 'refresh token revoked' }));
   });
-  await new Promise((r) => provider.listen(0, '127.0.0.1', r));
-  const { port } = provider.address();
+  const { port } = await listenLocal(provider); // §33: rendezvous (§30.8)
 
   const profile = {
     ...profileFor({ origin: `http://127.0.0.1:${port}` }, { redirectPort: 18765 }),
@@ -362,8 +361,7 @@ test('state lock: concurrent refresh across two managers calls the IdP once and 
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600 }));
   });
-  await new Promise((r) => provider.listen(0, '127.0.0.1', r));
-  const { port } = provider.address();
+  const { port } = await listenLocal(provider); // §33: rendezvous (§30.8)
 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-lock-'));
   try {

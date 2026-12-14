@@ -12,6 +12,8 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { listenLocal, fetchLoopback } from '../helpers/loopback.mjs';
+
 /* ---------------------------------------------------------------- P1-1 ---- */
 
 test('P1-1: strict attribution without a map fails at boot, with the fix in the message', async () => {
@@ -254,20 +256,20 @@ test('P1-2: /ready probes the keeper once per window and never blocks; /health s
     allowUnauthenticatedLocal: true,
     keeperEndpoint,
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  // §33: rendezvous, not just `listening` — the §30.8 flake was `listen(0)` + `fetch` on the next line.
+  const { url: base } = await listenLocal(server);
 
   try {
     // /health: liveness only, and it must not spend a single keeper call.
     const before = probes;
-    const health = await fetch(`${base}/health`);
+    const health = await fetchLoopback(`${base}/health`);
     assert.equal(health.status, 200);
     const healthBody = await health.json();
     assert.deepEqual(healthBody, { ok: true, status: 'alive' }, '/health stays byte-identical (no sidecar field)');
     assert.equal(probes, before, '/health must never call the keeper');
 
     // /ready: reports the sidecar and keeps `ready` semantics unchanged.
-    const ready = await fetch(`${base}/ready`);
+    const ready = await fetchLoopback(`${base}/ready`);
     assert.equal(ready.status, 200);
     const readyBody = await ready.json();
     assert.equal(readyBody.ready, true, 'keeper health never changes `ready`');
@@ -277,7 +279,7 @@ test('P1-2: /ready probes the keeper once per window and never blocks; /health s
 
     // Single-flight: 8 concurrent probes inside the 5 s window must not multiply keeper calls.
     const afterFirst = probes;
-    await Promise.all(Array.from({ length: 8 }, () => fetch(`${base}/ready`).then((r) => r.json())));
+    await Promise.all(Array.from({ length: 8 }, () => fetchLoopback(`${base}/ready`).then((r) => r.json())));
     assert.equal(probes, afterFirst, 'the 5 s cache coalesces concurrent probes');
   } finally {
     globalThis.fetch = realFetch;
@@ -324,12 +326,12 @@ test('P1-2: a keeper that never answers cannot hold /ready open for long', async
       configured: true, token: 'x'.repeat(32), tokenSource: 'test', url: new URL('http://127.0.0.1:18993'),
     }),
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  // §33: rendezvous before the first request (see test/helpers/loopback.mjs).
+  const { url: base } = await listenLocal(server);
 
   try {
     const startedAt = Date.now();
-    const ready = await fetch(`${base}/ready`);
+    const ready = await fetchLoopback(`${base}/ready`);
     const elapsed = Date.now() - startedAt;
     const body = await ready.json();
     assert.ok(elapsed < 1_000, `a wedged keeper must not stall /ready (took ${elapsed} ms)`);
@@ -388,8 +390,8 @@ async function startReadyFixture({ statusResponse }) {
       configured: true, token: 'x'.repeat(32), tokenSource: 'test', url: new URL('http://127.0.0.1:18993'),
     }),
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  // §33: rendezvous before the first request (see test/helpers/loopback.mjs).
+  const { url: base } = await listenLocal(server);
   return {
     base,
     close: async () => {
@@ -413,7 +415,7 @@ test('R38: /ready publishes the keeper lastError, redacted, and clears it once t
     ),
   });
   try {
-    const body = await (await fetch(`${fixture.base}/ready`)).json();
+    const body = await (await fetchLoopback(`${fixture.base}/ready`)).json();
     assert.deepEqual(body.keeper, {
       configured: true,
       reachable: true,
@@ -433,7 +435,7 @@ test('R38: /ready publishes the keeper lastError, redacted, and clears it once t
     // 5 s probe window — this is the "error that never clears" trap §24.3-4 calls out.
     lastError = null;
     await new Promise((resolve) => setTimeout(resolve, 5_100));
-    const recovered = await (await fetch(`${fixture.base}/ready`)).json();
+    const recovered = await (await fetchLoopback(`${fixture.base}/ready`)).json();
     assert.equal(recovered.keeper.lastError, null, 'a recovered keeper must not keep reporting the old failure');
     assert.equal(recovered.keeper.reachable, true);
   } finally {
@@ -453,7 +455,7 @@ test('R38: an unreachable keeper publishes the PROBE failure, never a stale harv
     ),
   });
   try {
-    const body = await (await fetch(`${fixture.base}/ready`)).json();
+    const body = await (await fetchLoopback(`${fixture.base}/ready`)).json();
     assert.equal(body.keeper.reachable, false);
     assert.equal(body.keeper.authOk, null, 'an unreachable keeper never claims a verified token');
     assert.ok(body.keeper.lastError, 'a broken sidecar must NOT report null — that is the blind spot');
@@ -640,7 +642,7 @@ test('R39: the keeper reason on /ready is capped at 200 chars and `at` is always
   });
   try {
     const before = Date.now();
-    const body = await (await fetch(`${fixture.base}/ready`)).json();
+    const body = await (await fetchLoopback(`${fixture.base}/ready`)).json();
     const lastError = body.keeper.lastError;
     assert.equal(lastError.reason.length, 200, 'the cap is part of the shape, not a cosmetic limit');
     assert.ok(lastError.reason.startsWith('AWS_SIGNIN_REDIRECT'), 'truncation must not eat the actionable prefix');
