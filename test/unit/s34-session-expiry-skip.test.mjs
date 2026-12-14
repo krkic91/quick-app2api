@@ -32,7 +32,12 @@ import {
   createAccountRecord,
 } from '../../src/gateway/state.mjs';
 import { planRetry } from '../../src/gateway/pool.mjs';
-import { hydrateStoredSessions } from '../../src/server.mjs';
+import {
+  hydrateStoredSessions,
+  toSessionEpoch,
+  SESSION_EPOCH_MIN,
+  SESSION_EPOCH_MAX,
+} from '../../src/server.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
@@ -242,4 +247,44 @@ test('§34.12: the other session writers clear or preserve the expiry (pinned at
   // Provider-token refresh: the browser session outlives the token, so the spread must carry it over.
   assert.match(accounts, /sessionExpiresAt: \(latest \?\? record\.credentials\)\?\.sessionExpiresAt \?\? null,/,
     '`...updated` must not silently drop the expiry (that would disable the skip = fail-open)');
+});
+
+/* ------------------------------- round 7 (Opus): the epoch UNIT, and the paths mutations missed ---- */
+
+test('§34.13: epoch SECONDS and µs are rejected, so a unit mistake cannot empty the whole pool', () => {
+  const ms = 1_800_000_000_000;
+  assert.equal(toSessionEpoch(ms), ms);
+  assert.equal(toSessionEpoch(String(ms)), ms, 'a numeric string from JSON is still usable');
+
+  // The dangerous case: a producer that reports seconds. It looks like a positive number, and comparing
+  // it to Date.now() makes EVERY account look decades expired — the routing guard would then skip the
+  // entire pool, permanently. Rejecting it to "unknown" is the fail-OPEN direction, which is the one we
+  // can survive: unknown ⇒ never skip ⇒ a turn might fail, instead of every turn failing.
+  assert.equal(toSessionEpoch(Math.floor(ms / 1000)), null, 'epoch seconds must not be accepted');
+  assert.equal(toSessionEpoch(ms * 1000), null, 'µs/ns must not be accepted');
+  assert.equal(toSessionEpoch(ms + 0.4), ms + 0.4, 'sub-ms fractions are still epoch ms');
+
+  // ...and the bound itself must not silently widen.
+  assert.equal(toSessionEpoch(SESSION_EPOCH_MIN - 1), null);
+  assert.equal(toSessionEpoch(SESSION_EPOCH_MAX), null);
+  assert.equal(toSessionEpoch(SESSION_EPOCH_MIN), SESSION_EPOCH_MIN);
+});
+
+test('§34.13: the import path validates the unit too — the write path the first mutations missed', async () => {
+  // `importBrowserSession` was the one mirror not covered by the first mutation round: deleting it left
+  // every test green. The line is pinned now, and it must go through the shared validator.
+  const server = (await fsp.readFile(path.join(repoRoot, 'src/server.mjs'), 'utf8')).replace(/\r\n?/g, '\n');
+  assert.match(server, /sessionExpiresAt: toSessionEpoch\(described\.sessionExpiresAt, \{ accountId \}\)/,
+    'the keeper-push / paste path must validate the unit before it reaches RAM');
+  // Both mirrors must use the SAME rule — two validators is how the UI and the router end up disagreeing.
+  assert.equal((server.match(/toSessionEpoch\(/g) ?? []).length >= 4, true,
+    'one rule, used by the ingress validator and both RAM mirrors');
+});
+
+test('§34.13: the abort that a fully-skipped pool produces reaches the client as 503, not 502', async () => {
+  // The guard turns "sessions expiring" into `no_eligible_accounts_available`; the client sees whatever
+  // the provider maps that to. Pinned at the source because the mapping lives in a 4000-line hot path.
+  const provider = (await fsp.readFile(path.join(repoRoot, 'src/quick-provider.mjs'), 'utf8')).replace(/\r\n?/g, '\n');
+  assert.match(provider, /plan\.reason === 'no_eligible_accounts_available' \? 503 : 502/, 'a drained pool is 503');
+  assert.match(provider, /plan\.reason === 'no_eligible_accounts_available' \? 'NO_AVAILABLE_ACCOUNTS'/, 'and it has its own code');
 });

@@ -1552,3 +1552,35 @@ trả lời *"còn kịp làm gì không?"*. Dùng cùng một số thì hoặc 
 | 3 | p99 thật để chỉnh skew | phải để trang Requests chạy vài ngày; UI đã in p99 nên **tự trả lời** |
 | 4 | Skew theo p99 (thay vì biên 15') | chờ #3 |
 | 5 | `npm run login` CLI (phương án B) | chưa duyệt; không cần đóng băng |
+
+### 34.12–13 Hai vòng review TÌM BẢN THI CÔNG (Neon vòng 6 · Opus vòng 7) — 7 lỗ thật
+
+Đợt này là ví dụ rõ nhất của họ lỗi "**test xanh nhưng không chứng minh gì**": bản đầu pass 294/294 và
+5/5 mutation, rồi hai reviewer tìm ra **7 lỗ**, trong đó **2 lỗ là sự cố toàn hệ thống**.
+
+| # | Reviewer | Lỗ | Hậu quả nếu bỏ qua | Đã sửa |
+|---|---|---|---|---|
+| 1 | Neon | `Number(null)` = `Number('')` = `0` ⇒ hydration ghi **0** thay vì `null` | "hết hạn từ 1970" thay vì "không biết" | `toSessionEpoch()` |
+| 2 | Neon | **3 đường ghi session khác** bị bỏ sót: `DELETE /admin/api/sessions/:id`, `markReauthRequired()`, bootstrap `QUICK_COOKIE` — đều giữ expiry **cũ** | **fail-CLOSED**: skip account cho một phiên không còn tồn tại; cảnh báo Sessions mâu thuẫn trạng thái account | cả 3 ⇒ `sessionExpiresAt: null` |
+| 3 | Neon | Provider-token refresh spread `...updated` **làm rơi** field | **fail-OPEN**: account từng refresh token không bao giờ bị skip ⇒ quay lại đúng lỗi ban đầu | giữ lại qua spread |
+| 4 | Neon | Cảnh báo chỉ có trên **Sessions**; Overview vẫn xanh "4 signed-in, 0 reauth" tới T-15' | operator không thấy đúng lúc cần | `sessionsExpiringSoon()` dùng chung + **badge đếm trên Overview** |
+| 5 | Opus | `toSessionEpoch` không chuẩn hoá **đơn vị**: epoch **giây** (~1.7e9) là số dương hợp lệ ⇒ mọi account "hết hạn từ thập niên 70" ⇒ **skip cả pool vĩnh viễn** | **sự cố toàn hệ thống từ 1 lỗi đơn vị** | cửa sổ `[1e12, 1e13)`; ngoài cửa sổ ⇒ `null` (unknown) + cảnh báo 1 lần/account. **Không** nhân 1000 (sẽ biến "hết hạn 2001" thành "hết hạn 2031" = fail-OPEN) |
+| 6 | Opus | 10 mutation **không phủ** mirror ở `importBrowserSession` | xoá đúng dòng đó mà 10/10 vẫn xanh | đường import cũng đi qua `toSessionEpoch()` + pin call |
+| 7 | Opus | Chưa chứng minh client thấy gì khi cả pool bị skip | 503 hay 502 là khác nhau với operator | pin mapping `no_eligible_accounts_available → 503 NO_AVAILABLE_ACCOUNTS` |
+
+**Gate cuối:** `npm test` **299/299** · lint OK 78 file · `ui:smoke` PASSED · **mutation 13/13 bị bắt**.
+
+**Việc Opus đề nghị mà tôi CHƯA làm, kèm lý do (cần operator quyết):**
+> **Fallback "chọn account có `expiresAt` muộn nhất" khi cả pool sắp hết hạn** thay vì `abort`. Đây là
+> điểm đúng: 4 account login cùng đợt ⇒ cùng hết hạn ⇒ cả pool bị skip đúng 15 phút. **Nhưng** nó cần sửa
+> `src/gateway/pool.mjs` (hoặc `quick-provider.mjs`), cả hai đều **đóng băng** và §31.3(d) cấm rõ
+> `pool.mjs`. Nếu muốn làm, phạm vi là ~3 dòng trong `planRetry`: lọc lượt 1, nếu rỗng **và** lý do duy
+> nhất là sắp hết hạn thì chọn account có `expiresAt` muộn nhất **còn > now**, kèm warn + metric. Hiện
+> tại hành vi là `503 NO_AVAILABLE_ACCOUNTS` — trung thực, nhưng không tự cứu.
+
+**Ghi chú vận hành (Opus #5):** `QUICK_SESSION_SKEW_MS` đọc **một lần lúc load module** ⇒ đổi env phải
+**restart gateway**. Ghi ở đây để không ai mất 20 phút thử set env lúc đang chạy.
+
+**Ghi chú thiết kế còn lại (Opus #4):** `planRetry` giữ chữ ký cũ nên dùng **clock thật**, còn
+`isAccountEligible` nhận `now` tiêm vào. Test nào đi qua `planRetry` phải dùng mốc thời gian thật — đã ghi
+ngay trong test để phiên sau không "sửa" thành clock giả rồi tự tạo flaky.

@@ -176,15 +176,46 @@ function summarizeKeeperLastError(status) {
 }
 
 /**
- * Accept only a plausible epoch-ms timestamp for `sessionExpiresAt` (§25.4).
+ * The one place that decides whether an `sessionExpiresAt` value is a usable epoch-ms timestamp (§25.4,
+ * §34.13).
  *
- * `Number(null)` is `0` and `Number('')` is `0`, so a loose coercion turns "the caller said nothing"
- * into "expired in 1970" — which would then show as a dead session in the Admin UI. Anything that is
- * not a positive finite number is refused as `null` (= unknown).
+ * Three failure modes have to die here, and two of them were found in review, not by me:
+ *   - `Number(null)` and `Number('')` are both `0` ⇒ "expired in 1970" instead of "unknown";
+ *   - a value in **epoch seconds** (~1.7e9) is a plausible-looking positive number, and comparing it to
+ *     `Date.now()` makes every account look decades expired ⇒ the routing guard would skip the WHOLE
+ *     pool, permanently. That is a total outage from a unit mistake, so the unit is bounded, not guessed;
+ *   - a value in **micro/nanoseconds** (>1e13) fails the same way in the other direction.
+ *
+ * The window is deliberately NOT "multiply by 1000 if small": that turns a genuinely expired 2001 value
+ * into "expires in 2031" — the dangerous, fail-OPEN direction. Out of window ⇒ `null` (unknown) ⇒ never
+ * skipped, plus one warning per account so a broken producer is visible instead of silently ignored.
  */
+export const SESSION_EPOCH_MIN = 1e12; // 2001-09-09 — no browser session can expire before this
+export const SESSION_EPOCH_MAX = 1e13; // 2286-11-20 — anything larger is µs/ns, i.e. a different unit
+
+const warnedSessionEpoch = new Set();
+
+/** @returns {number|null} epoch ms, or `null` when the value is not a usable timestamp. */
+export function toSessionEpoch(value, { accountId = null } = {}) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (Number.isFinite(parsed) && parsed >= SESSION_EPOCH_MIN && parsed < SESSION_EPOCH_MAX) return parsed;
+  // One line per account per process: a warning that repeats on every hydration is noise, and a warning
+  // that never appears is how a unit bug survives three months.
+  const key = String(accountId ?? '<unknown>');
+  if (!warnedSessionEpoch.has(key)) {
+    warnedSessionEpoch.add(key);
+    console.warn(
+      `[quick-app2api] ignoring sessionExpiresAt for ${key}: ${JSON.stringify(value)} is not an epoch-ms `
+      + 'timestamp (expected 1e12..1e13). Treating the session expiry as unknown — routing will NOT skip it.'
+    );
+  }
+  return null;
+}
+
+/** The ingress validator: keeper push / operator import. Numbers only — a string here is a caller bug. */
 function readSessionExpiresAt(value) {
-  const ms = typeof value === 'number' ? value : NaN;
-  return Number.isFinite(ms) && ms > 0 ? ms : null;
+  return typeof value === 'number' ? toSessionEpoch(value) : null;
 }
 
 /**
@@ -338,7 +369,9 @@ export function createGatewayServer({
         ...(sealed?.wsUrl ? { wsUrl: sealed.wsUrl } : {}),
         // §34.9 (A): RAM mirror of the vault's `sessionExpiresAt`, so the routing predicate can skip an
         // account whose cookie is about to die. Memory only — `serializeCredentials()` excludes it.
-        sessionExpiresAt: described.sessionExpiresAt ?? null,
+        // Validated here too (§34.13): the import path is the other way a bad unit could enter RAM, and
+        // it was the one write path the first mutation round did not cover.
+        sessionExpiresAt: toSessionEpoch(described.sessionExpiresAt, { accountId }),
       };
       record.authState = 'signed_in';
       await accounts.persist();
@@ -1738,13 +1771,6 @@ function loadLocalEnvFile(cwd = process.cwd()) {
  * Expired entries are skipped: `isAccountEligible` already excludes `reauth_required` accounts,
  * and the per-request refresh path re-hydrates + marks the account when a turn hits an expired token.
  */
-/** A vault value → epoch ms, or `null` when it is not a positive finite number (see the note below). */
-function toSessionEpoch(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 export async function hydrateStoredSessions({ sessionVault, accounts }) {
   if (!sessionVault) return { cookieHeader: null, wsUrl: null, hydrated: 0 };
   let cookieHeader = null;
@@ -1782,7 +1808,7 @@ export async function hydrateStoredSessions({ sessionVault, accounts }) {
       // entry with no expiry would have been stored as the epoch, i.e. "expired since 1970". Caught in
       // review §34.12; the predicate already refuses `<= 0`, but a number that means "unknown" must not
       // travel as a number at all.
-      record.credentials.sessionExpiresAt = toSessionEpoch(entry.sessionExpiresAt);
+      record.credentials.sessionExpiresAt = toSessionEpoch(entry.sessionExpiresAt, { accountId: record.accountId });
       if (record.authState === 'reauth_required') {
         record.authState = 'signed_in';
         record.credentials.lastAuthErrorCode = null;
