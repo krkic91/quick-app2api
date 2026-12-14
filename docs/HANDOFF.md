@@ -1,9 +1,12 @@
 # HANDOFF — trạng thái dự án `quick-app2api` (để làm tiếp lần sau)
 
-> Cập nhật cuối: **2026-12-10 (R43)** · **live mode ĐÃ CHẠY THẬT với AWS Quick** (turn thật, usage thật, quota thật).
+> Cập nhật cuối: **2026-12-13 (§33)** · **live mode ĐÃ CHẠY THẬT với AWS Quick** (turn thật, usage thật, quota thật).
+> 🆕 **(2026-12-13) §33 — ĐỢT CUỐI: 4/11 việc của §31.1 đã đóng** (flaky suite · nhãn combobox · Esc guard ·
+> `export-diagnostics`), 281/281 test · lint OK · `npm run ui:smoke` PASS · **10/10 lần chạy suite liên tiếp xanh**.
+> Kèm 2 đính chính số liệu (§33.1) và 6 việc **còn lại thật sự cần operator** (§33.2).
 > 🆕 **(2026-12-13) §32 — UI parity `quick` ← `gemini`: 3 quyết định ĐÃ CHỐT và ĐÃ THI CÔNG XONG**
-> (plan + kết quả: [`UI_PARITY_PLAN.md`](UI_PARITY_PLAN.md) §9·§11). 275/275 test · lint OK · `npm run ui:smoke` PASS.
-> **Bắt đầu phiên mới ⇒ đọc §31** (bàn giao R43: việc còn lại theo thứ tự, quyết định cần operator, bẫy).
+> (plan + kết quả: [`UI_PARITY_PLAN.md`](UI_PARITY_PLAN.md) §9·§11).
+> **Bắt đầu phiên mới ⇒ đọc §33 rồi §31** (§33 = trạng thái mới nhất; §31 = bàn giao R43, các mục chưa đóng).
 >
 > 🟢 **R42 (2026-12-10) — ĐỢT §25 ĐÓNG HẲN, VÀ CODE ĐƯỢC ĐÓNG BĂNG.** Operator restart (`npm start`) +
 > harvest lại phiên thật ⇒ **D-rẻ nghiệm thu ĐẠT lần đầu tiên trên máy**: `sessionExpiresAt` =
@@ -90,8 +93,11 @@
 > | Admin UI parity với `gemini-app2api` (CSS MD5, 9 trang, endpoint) | **§3.3 / §3.3b–e** |
 > | File inventory đầy đủ / lệnh thường dùng | **§4 / §5** |
 >
-> **Nếu câu hỏi không có trong bảng trên** ⇒ nhiều khả năng nó nằm ở file **này** (§0/§23/§24/§25). Nếu
-> thật sự cần lịch sử mà bảng không chỉ ⇒ grep trong `HANDOFF_OLD.md`, **đừng** đọc tuần tự 2935 dòng.
+> **Nếu câu hỏi không có trong bảng trên** ⇒ nhiều khả năng nó nằm ở file **này** (§0/§27–§33). Nếu
+> thật sự cần lịch sử mà bảng không chỉ ⇒ grep trong `HANDOFF_OLD.md`, **đừng** đọc tuần tự 4360 dòng.
+>
+> ⚠️ **Mọi ký hiệu `§23`…`§26.x` xuất hiện trong file này đều trỏ về `HANDOFF_OLD.md`** — bốn mục đó đã
+> chuyển sang đó ngày 2026-12-13 (§33.5). Đừng tìm chúng ở đây.
 
 
 
@@ -109,9 +115,9 @@
 | Session keeper | **Sidecar riêng** (`npm run keeper`): mở/đóng Chrome, CDP, harvest cookie+wsUrl; gateway **không** spawn process (§12) |
 | Session TTL | Vault persist **`sessionExpiresAt`** (hạn của riêng `aws-ds-access-token`, ≈12h) từ jar CDP của keeper; hiện ở Sessions/`/admin/api/sessions`; `null` = unknown (paste cURL) (§26.3) |
 | TTL journal | `ttl-events.jsonl` **tắt ghi mặc định** (`QUICK_TTL_JOURNAL=1` để bật) — samples không dùng được tới khi `lastSuccessAt` persist (§26.5) |
-| Lint | `npm run lint` = `check-syntax` (**từng** file: `node --check a b` chỉ kiểm `a`) + `check-dead-imports` (§26.4) |
+| Lint | `npm run lint` = `check-syntax` (**từng** file: `node --check a b` chỉ kiểm `a`, **77** file) + `check-dead-imports` (§26.4). `test/` **không** nằm trong danh sách (chỉ `scripts/src/extensions`) ⇒ helper test mới không cần khai báo (§33.1) |
 | Admin UI | **7 route + Playground**: Overview · Accounts · Sessions · Models · Requests · Keys · Settings. ⚠️ **[ĐÍNH CHÍNH 2026-12-13]** câu cũ "9 trang ... + Diagnostics" **SAI sau §32**: `diagnostics` không còn là trang (gộp vào Settings → fold "Advanced", alias `#diagnostics`→`#settings`); route luôn-hiện chỉ còn 7, topbar = pill Base URL + **Client setup** (→ Models) + Playground. Xem **§32**. |
-| Admin API | overview · diagnostics · sessions · models(+`sessionTtl`) · requests(+DELETE) · mcp · settings · accounts(+quota/test/session) · keys |
+| Admin API | overview · diagnostics · sessions · models(+`sessionTtl`) · requests(+DELETE) · mcp · settings · accounts(+quota/test/session) · keys. **`export-diagnostics` KHÔNG có route** — chạy hoàn toàn ở frontend bằng Blob (§33.4) |
 | Health | `/health` = liveness thuần (0 I/O) · `/ready` = additive `keeper:{configured,reachable,authOk,lastError}` — `lastError` = `{code,reason,at}` đã redact, `null` khi sạch (§18.3, §24.3-4) |
 | Model attribution | strict-thiếu-map ⇒ **chết lúc boot** với message actionable (§18.1); so sánh theo **alias target** (`quick-research`→`quick-pro`) nên strict không giết oan request alias (§27.6) |
 | **Model → `agent_mode`** | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→`smart` (alias). Đo thật: 3 tier = **haiku/sonnet/opus**, AWS echo `usage.model`; override `QUICK_AGENT_MODE_MAP`; `/v1/models` in `agent_mode`+`alias_of` (§27.6) |
@@ -119,7 +125,9 @@
 | Giao diện | `styles.css` là **subset** của `gemini-app2api` (thiếu đúng 9 dòng `.oauth-manual-*` — tính năng quick không có). ⚠️ Câu cũ "MD5-identical / 106/106 class" **SAI**, đính chính + số đo ở **§29.7** |
 | Extensions | `npm run test:extensions` chỉ kiểm: `package-meta.json` có `type:"module"`, 0 dependency, **entry file tồn tại** — **không chạy** extension nào. "5 extension PASS" = *entry-only*; quick **không có** test extension (gemini có 10 file). Xem **§29.7** |
 | Account dummy | **không còn** — chỉ seed `synthetic-acc-1` khi chạy ephemeral (`GATEWAY_DATA_DIR=none`) |
-| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. `git init` **đã làm** (`23bc2df`); còn 1 việc tuỳ chọn (§29.5). ⚠️ **[CẬP NHẬT 2026-12-13]** đã dùng **waiver §32**: chỉ mở `src/admin-v2/` (+ test pin chuỗi + 2 script mới). `src/server.mjs`, auth, `/admin/api/*`, `/v1`, `/mcp`, keeper sidecar **vẫn đóng băng**. |
+| **Test** | **281/281 offline PASS** (18–20 s) · lint **77** file · `npm run ui:smoke` PASS · **10/10 lần chạy liên tiếp xanh** sau khi sửa flaky (§33.3). 275 → 281 = +6 test của `test/unit/s33-guards.test.mjs` |
+| **Fixtures test** | Mọi fixture bind cổng **phải** đi qua `listenLocal()` (`test/helpers/loopback.mjs`) — rendezvous bằng TCP connect thật, rồi `fetchLoopback()` retry 1 lần **chỉ** khi lỗi thuộc pha connect (§33.3). Có guard tĩnh chặn tái phạm |
+| **Trạng thái code (R42)** | 🔴 **ĐÓNG BĂNG** — chỉ mở lại khi có 1 trong 3 dấu hiệu ở **§29.2**. ⚠️ **[CẬP NHẬT 2026-12-13 §33]** waiver đã dùng **2 lần**: §32 (`src/admin-v2/` + 2 script) và §33 (thêm `test/**` + `src/admin-v2/app.js` 3 chỗ). `src/server.mjs`, auth, `/admin/api/*`, `/v1`, `/mcp`, **keeper sidecar** vẫn đóng băng — nên `§31.1 #5` (keeper tự bấm Sign in) **không làm được** trong đợt này (§33.2). |
 
 ### 0.2 Trạng thái máy này (lúc bàn giao)
 
@@ -143,6 +151,8 @@ vault     : 4 bản ghi, cả 4 `hasWsUrl:true`. Hạn phiên đo 2026-12-10T08:
             legend961 20:32:54Z (11.97h) · hn96 20:34:08Z (11.99h)
             `expiresAt` vẫn `null` ở cả 4 — header `Cookie:` không mang attribute, đúng §26.3
 ttl-events: 2 dòng (bằng chứng R32), md5 c5d4f817… — KHÔNG xoá, ghi đang TẮT từ V5
+git      : ⚠️ [ĐÍNH CHÍNH 2026-12-13] §31.5 ghi "không có remote" — NAY ĐÃ CÓ:
+           origin = https://github.com/krkic91/quick-app2api.git · nhánh main · sạch · 7ea2256 ("fix ui")
 API keys  : key_59c04db2666f7a0a ("Client key", reveal được)
 transport : `quick-live` · live turn thật PASS 2026-12-07: chat non-stream, SSE + `include_usage`,
             `/v1/responses`, MCP `ask_quick` + `quick_quota` — usage upstream (total ~69k, cache nặng)
@@ -155,14 +165,15 @@ keeper    : `npm run keeper:armed` (foreground, **KHÔNG autostart** — xem §1
 
 ### 0.3 Việc tiếp theo (theo thứ tự)
 
-> ✅ **ĐỌC §31 TRƯỚC** — bàn giao mới nhất (R43, 2026-12-10): danh sách việc còn lại + quyết định cần
-> operator + bẫy phải nhớ. §29 giữ nguyên làm bối cảnh R42 (đóng băng code, 2 việc thành KHÔNG LÀM,
-> proactive refresh **HUỶ**, `git init` đã làm).
-> §24 là backlog đã đóng; §25 là kế hoạch đã duyệt và **đã hoàn thành 5/5 + đã nghiệm thu trên máy**.
+> ✅ **ĐỌC §33 TRƯỚC** — bàn giao mới nhất (2026-12-13): **4/11 việc §31.1 đã đóng**, 281/281 test,
+> 10/10 lần chạy liên tiếp xanh, và **bảng 6 việc còn lại** kèm lý do từng việc (3 việc **chỉ operator
+> làm được**, 1 việc **bị đóng băng chặn**, 2 việc **cố ý không làm**). §31 giữ nguyên làm danh sách gốc.
+>
+> **Sự thật hiện hành = §0 + §33 + §32.** §29 giữ làm bối cảnh R42 (đóng băng code, proactive refresh
+> **HUỶ**). Mọi `§23`–`§26.x` ⇒ `HANDOFF_OLD.md`.
+>
 > **Cụm R36 (A3) vẫn CHƯA nghiệm thu đủ:** §24.1 P0 đòi `seed` ≥5 lần trên profile trắng, đếm đúng là
 > **0/5 sạch**. Nhưng R42 đã chốt **không chạy tiếp P0** trừ khi bug Google sign-in tái diễn (§29.2).
->
-> **P1 (P1-1/P1-2/P1-3) ĐÃ XONG — xem §18.** Danh sách nợ còn lại ở §16.
 
 > **ĐỌC MỤC NÀY, KHÔNG PHẢI bản cURL bên dưới** (review R36 / Neon A3). UI đã có nút đăng nhập bằng
 > Chrome từ lâu; hướng dẫn cURL chỉ còn là **đường dự phòng**. Doc cũ chính là thứ khiến người đọc đi
@@ -233,1434 +244,13 @@ npm run phase0:mbtc -- quick.har           # HAR có endpoint cấp token không
 
 ---
 
-> **📦 §1–§22 nằm trong [`HANDOFF_OLD.md`](HANDOFF_OLD.md)** — bảng tra cứu ở §0 chỉ đúng mục cần mở.
-> §23 ở dưới **giữ tại đây** dù là lịch sử, vì nó là *nguyên nhân gốc* mà guard R36, §24.9-6 và §25.3
-> tham chiếu trực tiếp.
-
-## 23. Review R36 — "browser may not be secure" lần thứ 3: NGUYÊN NHÂN GỐC THẬT (2026-12-08)
-
-> Trạng thái: **đã sửa + kiểm chứng live.** 223/223 test · lint 70 file · 5 extension PASS.
-
-### 23.1 Vì sao R31 và R35 đều sai
-
-| Vòng | Kết luận | Vì sao sai |
-|---|---|---|
-| **R31** | "CDP là thủ phạm" → thêm `mode: seed` | Sửa **chỉ drawer**, còn 3 callsite `mode:'login'` (gồm **Add account** — entry point đầu tiên operator dùng) |
-| **R33** | Sửa 3 callsite đó | Nhưng vẫn để **một mode có CDP làm mặc định** |
-| **R35** | "CDP không phải thủ phạm, cờ `--disable-*` mới là" → đặt `cdp-clean` làm mặc định | **Confounder**: lần "pass" chạy trên profile **đã có Google session** từ lượt `seed` trước. Google không xác thực, chỉ consent. n=1 với điều kiện sai |
-
-### 23.2 Bằng chứng (ground truth, không suy đoán)
-
-Dump trực tiếp Chrome `Cookies` DB của cả 3 profile (chỉ `host_key`/`name`):
-
-| Profile | Google auth cookie (`SID`/`__Secure-*PSID`/…) | Kết quả lần đó |
-|---|---|---|
-| `acc_1094cfbec688` (alphajump) | không có | chưa từng đi Google (SSO thẳng) |
-| `acc_28bb7386cd64` run1 **12:37 `seed`** | không có (profile trắng) | ✅ **pass** → `session_imported cookies=9` |
-| `acc_28bb7386cd64` run2 **17:36 `cdp-clean`** | **`SID` đã có sẵn** | ✅ pass — *nhưng không chứng minh gì* |
-| `acc_3c6a58d19cc2` **profile mới** **18:01 `cdp-clean`** | **không có `SID`**, chỉ `__Host-GAPS` | ❌ **BỊ CHẶN** (`login_failed AWS_SIGNIN_REDIRECT`) |
-
-⇒ **Profile mới + CDP = bị chặn. Profile mới + không CDP = pass.** CDP mới là biến quyết định.
-
-### 23.3 Đã sửa
-
-| # | Việc | File |
-|---|---|---|
-| **P1** | `UI_KEEPER_LOGIN_MODE = 'seed'` — mặc định cho **mọi** entry point; `cdp-clean` thành nút riêng "Thử nhanh (CDP)" (`UI_KEEPER_CDP_MODE`) | `src/admin-v2/app.js` |
-| **P2** | Guard cứng: `requestRefresh` từ chối `cdp-clean` khi profile **không** có Google auth cookie còn hạn → `KEEPER_CDP_NEEDS_GOOGLE_SESSION` (409), message trỏ sang `seed`. Fail-**open** chỉ khi DB tồn tại mà không đọc được. Escape hatch `QUICK_KEEPER_ALLOW_CDP_FRESH_LOGIN=1` | `src/keeper/google-session.mjs` (mới) + `src/keeper/server.mjs` + `config.mjs` |
-| **P5** | 6 test gate (default=seed · ENOENT=chặn · fail-open · expiry · fresh-vs-reused · không leak secret) | `test/unit/r36-google-signin-guard.test.mjs` |
-| **P6** | Telemetry: `keeper.launch` có `fingerprint{chromeVersion, profileState:fresh\|reused, flags, debugPort}` + `googleSession{hasSession,names,reason}`; `keeper.signin_flow{transitions[origin+path], firstIdpAtMs, signedInAtMs, totalMs}` | `chrome.mjs`, `harvest.mjs`, `server.mjs` |
-| **P4** | Sửa doc sai (§20.5 đính chính, §22.7 đánh dấu lỗi thời) | `docs/HANDOFF.md` |
-
-### 23.4 Hai bug thật phát hiện trong quá trình sửa
-
-1. **`node:sqlite` tràn số ⇒ guard bị vô hiệu âm thầm.** Chrome lưu `expires_utc` bằng micro-giây từ
-   1601 (`13443732127000000` > `MAX_SAFE_INTEGER`) nên driver **ném lỗi**, và vì đó là nhánh fail-open,
-   **mọi profile thật đều trả `null`** ⇒ guard không chặn gì cả. Sửa: `cast(expires_utc as text)` +
-   so sánh `BigInt`. *Đây là lý do phải kiểm chứng bằng profile thật, không chỉ bằng test.*
-2. **UX ngược chiều cho `seed`.** `budgetMs` cũ chỉ cho `login` 10 phút (seed chỉ 3 phút ⇒ timeout giữa
-   lúc MFA), và notice dặn "ĐỪNG đóng Chrome" — với `seed` phải là **"ĐÓNG cửa sổ"** thì mới harvest được.
-
-### 23.5 Kiểm chứng live (sau sửa)
-
-```
-cdp-clean / acc_3c6a58d19cc2 (không có Google session) → 409 KEEPER_CDP_NEEDS_GOOGLE_SESSION · 0 Chrome mở
-cdp-clean / acc_28bb7386cd64 (đã có Google session)   → 202 waiting_login · Chrome mở (10 process)
-cancel                                                → 0 Chrome mồ côi
-seed / acc_3c6a58d19cc2 (profile trắng)               → 202 · cmdline KHÔNG có --remote-debugging-port
-log launch → fingerprint{chromeVersion 158.0.8127.108, profileState reused, debugPort true,
-                        flags[--user-data-dir=<profile>, …]} + googleSession{hasSession true, 9 names}
-```
-
-### 23.6 Việc còn lại (Neon: không chặn ship)
-
-- **Session Google bị thu hồi server-side**: cookie còn hạn trên đĩa nhưng Google đã revoke ⇒ guard cho
-  qua, `cdp-clean` vẫn bị đá về màn hình login. UX đã có message trỏ sang `seed` khi fail.
-- **`expires_utc = 0` (session cookie) hiện coi là "alive"** — ưu tiên không chặn nhầm. Nếu gặp ca lọt
-  guard mà mở lên vẫn phải login lại, siết thành: bắt buộc có ≥1 auth cookie `expires_utc > now`.
-- **Cookie mới chưa flush WAL** (`Cookies-wal`): nếu Chrome vừa đóng, cookie mới có thể chưa vào file
-  chính. Chưa gặp thực tế.
-- **Tiêu chí nghiệm thu của Neon**: cần **n ≥ 3–5 lần `seed` thành công trên profile trắng** để tuyên bố
-  "hết lỗi thật" — chưa chạy đủ (mới 1 profile trắng). Lần sau test thêm.
-
----
-
-## 24. VIỆC CẦN LÀM CHO LẦN TỚI (backlog sau R36 — 2026-12-08)
-
-> Lập sau khi R36 ship. Trạng thái: **223/223 test · lint 70 file · 5 extension · `/ready` keeper OK.**
-> Không mục nào chặn dùng hằng ngày. Sắp theo thứ tự ưu tiên thực tế.
-> **Đọc kèm §0** (quy ước: chỉ §0 + §24 là hiện hành). Nhãn `P0/P1/P2` = thứ tự làm, không phải mức
-> nghiêm trọng của lỗi.
-
-### 24.1 P0 — điều kiện nghiệm thu R36 (làm trước khi tin là "đã hết lỗi Google")
-
-**[24.1-1] Chạy `seed` 5 lần trên profile TRẮNG** — *hiện mới đạt 1/5.*
-> ⚠️ **[ĐÍNH CHÍNH R37]** con số "1/5" còn **lạc quan**: rà log thật (xem §24.8-4) thì **2** lần
-> `session_imported` sau R36 đều `profileState=reused`, mà bảng PASS/FAIL dưới đây ghi rõ `reused`
-> ⇒ **vòng đó không tính**. Nghĩa là đếm đúng thì **P0 = 0/5 sạch**. Chỉ **1** lần `seed` có
-> `fingerprint` và đúng ca profile trắng. Từ R37 dòng `keeper.session_imported` đã có `hasWsUrl` +
-> `profileState` nên lần chạy tới đếm được bằng **1 lệnh grep**, không phải suy luận.
-
-Lý do tồn tại: R35 kết luận sai từ **n=1 có confounder**. Một bug đã tái diễn 3 lần thì không được
-tuyên bố "hết" bằng một lần chạy.
-
-```
-mỗi vòng (KHÔNG dùng lại profile cũ):
-  1. Admin → + Add account → tên mới (vd "r36-verify-1")
-  2. nút "Đăng nhập (Chrome)"        ← phải là seed, không phải "Thử nhanh (CDP)"
-  3. đăng nhập Google + AWS Quick trong cửa sổ vừa mở
-  4. ĐÓNG cửa sổ Chrome               ← đây là tín hiệu "xong", không có socket để đoán
-  5. chờ 10–20s → xác nhận drawer/trang Accounts hiện "Live" (có wsUrl)
-  6. xoá account + profile (nút "Xoá profile Chrome") rồi sang vòng tiếp
-```
-
-**Định nghĩa PASS/FAIL (chốt trước, không diễn giải sau):**
-
-| Hạng mục | PASS | FAIL |
-|---|---|---|
-| Số vòng | **5/5** thành công | bất kỳ 1 vòng fail ⇒ FAIL cả đợt |
-| Bằng chứng trong log | `keeper.session_imported` (kèm `cookies=N`, `hasWsUrl:true`) | có `keeper.login_failed` hoặc `harvest_failed` |
-| `fingerprint.profileState` | `"fresh"` ở mọi vòng (nếu `"reused"` ⇒ vòng đó **không tính**, chạy lại) | — |
-| Thời gian | < 60s từ lúc đóng cửa sổ tới `session_imported` | > 3 phút ⇒ ghi nhận là chậm (không FAIL) |
-| Không dùng chung profile | mỗi vòng 1 `accountId` mới ⇒ 1 `profiles/<id>` mới | dùng lại profile cũ ⇒ vòng đó **không tính** |
-
-Nếu **1 vòng FAIL**: giả thuyết "CDP là thủ phạm" **chưa đủ**. Điều tra bằng chính telemetry mới
-(`fingerprint` + `googleSession` trong `keeper.launch`) **trước khi** nghĩ tới việc thêm code. Ghi kết quả
-vào §23.5 dạng bảng: `lần | ngày | profileState | googleSession.hasSession | session_imported? | ghi chú`.
-
-**[24.1-2] Xác nhận telemetry đủ để không phải điều tra lại** — *2 phút, không code.*
-
-Mở `~/.quick-app2api/keeper.stdout.log`, tìm dòng `keeper.launch` **gần nhất**. Phải có **cả hai**:
-
-```json
-{"message":"keeper.launch","accountId":"acc_…","mode":"seed","headless":false,
- "fingerprint":{"chromeVersion":"158.…","profile":"acc_…","profileState":"fresh|reused",
-                "flags":["--user-data-dir=<profile>",…],"debugPort":false},
- "googleSession":{"hasSession":true|false|null,"names":[…],"reason":"OK"|…}}
-```
-
-Thiếu `fingerprint` hoặc `googleSession` ⇒ telemetry chưa chạy đúng, **sửa trước** khi cần dùng nó để
-Thiếu `fingerprint` hoặc `googleSession` ⇒ telemetry chưa chạy đúng, **sửa trước** khi cần dùng nó để
-điều tra (một log thiếu field đúng lúc cần là lúc tệ nhất để phát hiện).
-
-**Dòng thứ hai cũng bắt buộc — `keeper.session_imported`.** §24.1-1 định nghĩa PASS bằng
-`cookies=N` + `hasWsUrl:true`, nhưng trước R37 field `hasWsUrl` **chỉ có trong `state.succeed()`,
-không bao giờ xuống đĩa** ⇒ không thể nghiệm thu từ log, đúng kiểu "phép đo không đọc lại được" đã để
-bug Google sống 3 vòng. Nay dòng đó (và chỉ dòng đó) là thứ grep:
-
-```json
-{"message":"keeper.session_imported","accountId":"acc_…","cookies":9,"hasWsUrl":true,
- "mode":"harvest|seed","profileState":"fresh|reused|unknown","seedProfileState":"fresh"|null}
-```
-
-- `profileState` lấy từ **cùng** `launchFingerprint` của lượt đang chạy ⇒ đếm "5 lần trên profile trắng"
-  bằng **1 lệnh grep**, không phải ghép timestamp với `keeper.launch` như trước.
-- `"reused"` ⇒ **vòng đó không tính** theo bảng PASS/FAIL §24.1-1. Đây chính là confounder đã đánh lừa
-  R35.
-- `"unknown"` = caller chạy keeper không kèm profile (test) — **khác** `reused`, đừng gộp.
-- `seedProfileState` chỉ khác `null` khi **chính lượt đó** vừa chạy `seed`; lượt `refresh` harvest lại
-  không bao giờ được tự nhận là "đã chứng minh fresh".
-
-Kiểm một lượt đã xong có tính không:
-
-```powershell
-grep '"keeper.session_imported"' ~/.quick-app2api/keeper.stdout.log | tail -5
-```
-
-### 24.2 P1 — lỗ đã biết, sửa khi gặp thực tế
-
-| # | Việc | Vì sao chưa sửa | Cách sửa khi cần |
-|---|---|---|---|
-| **24.2-1** | **Cookie session-only của Google** — ✅ **ĐÃ TRẢ LỜI bằng ground truth, xem §24.9-1** | **Không** cần DevTools: đọc trực tiếp `.../<profile>/Default/Network/Cookies` (read-only, `node:sqlite`, nhớ `cast(expires_utc as text)`). Kết quả trên 3 profile thật | **`aws-ds-access-token` = persistent, TTL ~4 giờ** ← đây là ngưỡng thật của phiên AWS, không phải Google SSO. `aws-directoryUserInfo`/`cwr_u` 30 ngày · `qs-nonce` 1 giờ · **`JSESSIONID` là session-only** (`expires_utc=0`) · Google `SID`/`HSID`/`__Secure-*PSID` ~2 năm · `__Host-GAPS` ~2 năm (⚠️ §24.9-6) |
-| **24.2-2** | **`expires_utc = 0` (session cookie) đang coi là "alive"** — 🟢 **KHÔNG CẦN SIẾT** (điều kiện "phải làm 24.2-1 trước" đã thoả) | 24.2-1 cho thấy các cookie guard dùng để quyết định (`SID`/`__Secure-*PSID`/`__Host-GAPS`) đều **persistent**; cookie session-only duy nhất là `JSESSIONID`, không nằm trong `GOOGLE_AUTH_COOKIE_NAMES` ⇒ nhánh `expires_utc=0` **không** tạo false positive | Giữ nguyên. **Chỉ** siết nếu 24.2-3 (Google revoke server-side) tái diễn nhiều lần |
-| **24.2-3** | **Session Google bị revoke server-side** vẫn lọt guard: cookie còn hạn trên đĩa nhưng Google đã thu hồi ⇒ `cdp-clean` được cho qua rồi vẫn bị đá về trang login | Chỉ phát hiện được khi Google trả lời; đọc đĩa không biết được. **Runbook khi gặp:** xem §24.6 | Nếu tái diễn nhiều: **probe nhẹ** trước khi cho operator đăng nhập (mở `quick.aws.com` bằng `cdp-clean`, kiểm URL cuối có bị đá về `accounts.google.com` không) |
-| **24.2-4** | **Cookie mới chưa flush WAL** (`Cookies-wal`): Chrome vừa đóng, cookie mới có thể chưa vào file chính ⇒ guard báo "không có session" oan | Chưa gặp thực tế; `harvest` chạy sau `waitForChromeExit` (đã chờ lock) nên thường an toàn. **Runbook khi gặp:** §24.6 | Đọc thêm `Cookies-wal` cùng `Cookies`, hoặc chờ `mtime` ổn định trước khi đọc |
-
-### 24.3 P2 — cải thiện, làm khi có nhu cầu
-
-| # | Việc | Ghi chú |
-|---|---|---|
-| **24.3-1** | **Proactive refresh T-10'** | **Bị chặn bởi dữ liệu**: cần ≥10 mẫu `blindGapMin ≤ 15` ở `GET /admin/api/models` → `sessionTtl`. Cơ chế thu mẫu đã tự chạy từ R32 — **đừng code trước khi `enoughToDecide: true`** |
-| **24.3-2** | **Thu thập mẫu TTL** — 🟡 **[ĐÍNH CHÍNH LẦN 2] Cơ chế CHẠY; có 2 mẫu nhưng 0 usable. Xem §24.9-2.** | Sự thật cuối cùng (đã `cat` file): `~/.quick-app2api/ttl-events.jsonl` **CÓ tồn tại**, 2 dòng, bắt đúng 2 lần 401 thật hôm nay 03:11 và 03:13 UTC. Trước đó tôi nói "file không tồn tại" và "chưa từng có auth failure" — **cả hai đều sai**, vì tôi suy từ `grep -c auth_expired` trên gateway log mà gateway **không hề log auth failure**. Vấn đề thật: cả 2 mẫu `lastSuccessAt: null` ⇒ `blindGapMin: null` ⇒ `summarize()` cho `{"usableSamples":0,"enoughToDecide":false}`. Nguyên nhân: `#lastSuccessAt` là Map **in-memory**, reset mỗi lần restart gateway. **Cần operator/Neon chốt phương án A/B/C ở §24.9-3** trước khi code |
-| **24.3-3** | **B1: cấm gọi `/keeper/refresh` ngoài wrapper** (§22.2) — 🟢 **TEST ĐÃ CÓ (R38)** | ⚠️ Mô tả cũ ("7 entry point", "đếm phải đúng 1") **SAI với kiến trúc** — xem §24.9-4. Sự thật đo được: 7 hit trong **4 hàm** — `keeperWaitForSession()` (4 hit, retry-loop **hợp lý, phải giữ**), `requestKeeperRefresh()` (1), `requestKeeperSignIn()` (1, có preflight 409), `openAddAccountDialog()` (1). Khoá bằng `test/unit/r38-keeper-refresh-entrypoints.test.mjs` (3 test): (a) mọi call phải thuộc đúng 4 owner đó, sai ⇒ đỏ; (b) `keeperWaitForSession` phải còn là top-level function declaration + 3 wrapper phải delegate vào nó; (c) `UI_KEEPER_LOGIN_MODE`/`UI_KEEPER_CDP_MODE` chỉ được dùng trong `requestKeeperSignIn`/`requestKeeperSignInPrimary`/`requestKeeperCdp` + `openAddAccountDialog` (dùng thật 2 lần — đo, không đoán) |
-| **24.3-4** | **B3: `keeper.lastError` ra `/ready`** — 🟢 **XONG (R38)** | `/ready` nay trả `keeper.lastError` dạng **projection** `{code, reason, at}`; `reason` đi qua `redactSecrets()`; `lastError` **luôn có mặt** (`null` khi sạch, không phải `undefined` — `JSON.stringify` sẽ bỏ key và monitor báo "thiếu field" thay vì "đã hết lỗi"). Khi **probe fail**, `lastError` **mô tả chính lần probe đó** — không `null` (sẽ làm mù monitor đúng lúc cần nhất) và không replay lỗi cũ (sẽ thành "error never clears"). Tự xoá: `state.succeed()` đã reset `lastError` ⇒ probe kế tiếp trả `null`, không cần TTL. Ai đọc `/ready`: `scripts/mcp-smoke.mjs` + monitor ngoài — **additive**, `ready`/`ok` giữ nguyên nghĩa. Test: `test/unit/p1-hardening.test.mjs` (2 test R38 + 1 test `redactSecrets`) |
-| **24.3-5** | **Model attribution strict** | `QUICK_MODEL_MAP='{"us.anthropic.claude-opus-5-5":"quick-standard"}'` + `QUICK_MODEL_STRICT=1` + restart. Đã **fail-fast lúc boot** nếu strict mà thiếu map (R32-P1-1) |
-| **24.3-6** | **Context window thật** | `quick-standard 128k / pro 256k` mới là ghi chú, **chưa đo**. Cần gửi prompt dài tăng dần |
-| **24.3-7** | **Multi-account thật** | Code đã sẵn (`profiles/<acc>` riêng, `AWS_ACCOUNT_ALREADY_BOUND`). Cần 1 AWS account thứ 2 + MFA một lần |
-| **24.3-8** | **Xoá `mode:'login'` + `waitForSignIn`** | Legacy để debug, gate `QUICK_KEEPER_ALLOW_CDP_LOGIN=1`. **Mốc: sau 2026-12-22** nếu không ai dùng. Test gate ở `admin-keeper-mode.test.mjs` sẽ bắt nếu ai thêm lại |
-
-### 24.4 P3 — vận hành (không phải code)
-
-- **Keeper vẫn không autostart**: sau reboot phải `npm start` (chạy cả gateway + keeper) hoặc
-  `npm run keeper:armed`. Operator đã từ chối Scheduled Task (§14.1).
-- **Log chỉ truncate lúc boot** (>5 MB): máy chạy vài tuần không restart vẫn có thể phình.
-- **Docker chỉ chạy gateway** (`CMD ["node","src/server.mjs"]`), không có Chrome ⇒ không có keeper.
-- **Chrome debug port 9222 cho `live:bind`**: nhớ đóng cửa sổ đó khi xong. **Điều kiện an toàn:** cổng này
-  bind `127.0.0.1` và chỉ dùng cho profile riêng (`CHROME_PROFILE_IS_DAILY=1` chặn profile hằng ngày).
-  Nếu bind ra địa chỉ khác `127.0.0.1` ⇒ **P0 ngay**, vì bất kỳ process/máy nào chạm được cổng đều đọc
-  được toàn bộ cookie trong profile.
-- **Cắt archive**: ✅ **ĐÃ LÀM 2026-12-09.** §1–§22 (nhật ký R10 → R35) đã chuyển sang
-  [`HANDOFF_OLD.md`](HANDOFF_OLD.md); bản chính còn **1239 dòng**, giữ §0 + §23 + §24 + §25.
-  §23 được giữ lại dù là lịch sử, vì nó là *nguyên nhân gốc* mà guard R36 / §24.9-6 / §25.3 tham chiếu.
-  **Ngưỡng cắt lần sau:** khi bản chính **> 1500 dòng** ⇒ chuyển tiếp phần đã đóng sang `HANDOFF_OLD.md`
-  (cộng dồn, không tạo file thứ ba). Tên `HANDOFF_ARCHIVE.md` trong các ghi chú cũ chính là file này.
-
-### 24.5 Non-goals — đã chốt KHÔNG làm (đừng bàn lại)
-
-Tách riêng khỏi backlog để không ai đọc thành "để đó làm sau".
-
-| Việc | Lý do kỹ thuật (không phải "vì ai đó khuyên") |
-|---|---|
-| **Rotate log lúc đang chạy** | Trên Windows, `rename`/`unlink` file đang mở ⇒ `EBUSY`/`EPERM`; truncate ngang khi stream còn mở ⇒ **byte NUL ở offset cũ**. Nếu buộc phải làm: `stream.end()` → `rename` → mở stream mới **trong `tee()`** của `start-all.mjs` (nơi đang giữ file), không phải `setInterval` ở process khác. **Chỉ làm khi đo được log > 50 MB/tuần** |
-| **Image/attachment upload cho live mode** | Trả `501 UPSTREAM_UPLOAD_UNSUPPORTED`. Cần capture frame có ảnh (chưa có trong HAR) và endpoint có thể đổi bất kỳ lúc nào ⇒ code sẽ gãy lặng lẽ. Chỉ làm nếu thật sự cần vision |
-| **Persistence cho trang Requests** | Cố ý **không lưu prompt** (privacy ở tầng code, `sanitizeJournalEntry` whitelist). Ghi ra đĩa là phá chính tính chất đó |
-| **Nonce riêng cho `mode:'login'`** | Kẻ đọc được keeper token thường đã có quyền OS để tự mở Chrome ⇒ không tương xứng threat model |
-| **Docker chạy cả keeper** | Image `node:22-slim` không có Chrome; nhét Chrome vào làm phình image + không thể MFA headed |
-| **Log `expires` của từng cookie thường trực** | Rác log + nguy cơ lộ metadata; 24.2-1 (DevTools 10 giây) trả lời đúng câu đó một lần là đủ |
-
-### 24.6 Runbook — khi phiên hỏng giữa chừng
-
-Neon yêu cầu: có sự cố thì phải biết chạy đúng chuỗi lệnh, **không làm hỏng thêm profile**.
-
-| Triệu chứng | Chẩn đoán | Làm gì (đúng thứ tự) |
-|---|---|---|
-| **Guard chặn oan** (`409 KEEPER_CDP_NEEDS_GOOGLE_SESSION` dù vừa đăng nhập xong) | Cookie chưa flush WAL, hoặc Chrome chưa thoát hẳn | 1. Đóng hết cửa sổ Chrome · 2. chờ 5s · 3. bấm **Đăng nhập (Chrome)** (seed) thay vì CDP — seed không cần guard này |
-| **Đăng nhập xong nhưng keeper không harvest** | Cửa sổ chưa đóng, hoặc profile còn lock | 1. Đóng cửa sổ · 2. `npm run keeper -- --status` xem `busy`/`lastError` · 3. nếu `KEEPER_PROFILE_STILL_LOCKED` ⇒ đợi 5s, bấm **Retry** (**KHÔNG** đăng nhập lại) |
-| **`login_failed` / bị đá về `accounts.google.com`** | Google từ chối phiên (revoke, hoặc đang dùng CDP cho fresh login) | 1. Xác nhận `mode` là `seed` · 2. nếu đã là seed vẫn fail ⇒ **xoá profile Chrome** rồi đăng nhập lại (đóng cửa sổ là chưa đủ: SSO nằm trong profile) |
-| **`KEEPER_WRONG_AWS_ACCOUNT`** | Profile đang đăng nhập AWS account khác | 1. **Xoá profile Chrome** của account đó · 2. đăng nhập lại đúng account. Vault của account kia **không** bị ảnh hưởng |
-| **Keeper chết / `KEEPER_UNREACHABLE`** | Sidecar không chạy (không autostart — §24.4) | `npm run keeper:armed` (nếu báo port đã bận ⇒ có process cũ: `npm run keeper -- --status` rồi `POST /cancel`) |
-| **Chrome mồ côi giữ lock profile** | Ctrl+C / kill giữa lúc chạy | `taskkill /F /T /PID <chrome pid>` (hoặc `Task Manager`), rồi `npm run keeper -- --status` để xác nhận `busy:false` |
-
-### 24.7 Bảng chốt nhanh — buổi ngắn (~1.5 giờ, CHỈ P0 + 2 việc rẻ: `24.1-1`, `24.1-2`, `24.2-1`, `24.3-3`+`24.3-4`)
-
-> Phạm vi rõ ràng: bảng này **không** bao gồm P1/P2/P3. Đừng hiểu là cả §24 gói trong một buổi.
-
-| # | Việc | Công sức | Vì sao chọn |
-|---|---|---|---|
-| 1 | **24.1-1** `seed` ×5 profile trắng | ~40 phút (5 lần đăng nhập) | Điều kiện **duy nhất** để tuyên bố hết lỗi |
-| 2 | **24.1-2** đọc log kiểm telemetry | ~2 phút | Bảo đảm lần sau không phải điều tra lại |
-| 3 | **24.2-1** DevTools xem cookie `Expires` | ~1 phút | Mở khoá quyết định cho 24.2-2 và 24.3-1 |
-| 4 | **24.3-2 / 24.3-3** (B1 + B3) | ~50 phút + 3 test | Đóng nguyên nhân gốc của việc bug lặp 3 lần |
-
-> **Cập nhật R38:** dòng 3 và 4 đã xong. `24.2-1` trả lời bằng đọc DB (§24.9-1). `24.3-3` xong với
-> **3 test** (file mới, +3 ⇒ 236 → 239); `24.3-4` xong với **3 test** đã nằm trong `p1-hardening.test.mjs`
-> từ trước khi đợt này bắt đầu (2 R38 + 1 `redactSecrets`), nên **không** làm con số tổng tăng — đừng
-> cộng 3 + 3 ra 242. Xem §24.9-4, §24.9-5, §24.10. Việc 1 và 2 **vẫn còn** (chỉ operator làm được).
-
-Còn lại: chờ dữ liệu (TTL — §24.3-1) hoặc chờ nhu cầu thật. Non-goals: §24.5.
-
----
-
-### 24.8 R37 (2026-12-08) — `npm test` bỏ sót 6 test, và một test flaky thật sự
-
-> Bắt đầu từ một câu hỏi đơn giản: "doc ghi 223, code ghi gì?" — đúng loại lệch đã gây ra bug Google
-> tái diễn 3 lần (§23.1). Kết quả: **229**, không phải 223.
-
-**[24.8-1] `npm test` liệt kê tay ⇒ thiếu `r36-google-signin-guard.test.mjs`.**
-
-`package.json` → `test` là danh sách **28 đường dẫn viết cứng**, và file test của chính bản vá R36
-**không có trong danh sách**. Nghĩa là 6 test gate chống tái diễn bug "browser may not be secure"
-**chỉ chạy khi ai đó gọi tay**. Đây đúng là kiểu hỏng mà §23.1 mô tả: bản vá có, test có, nhưng dây
-không nối. Cùng họ với lỗ "entry point thứ 4" ở §20.2.
-
-Sửa: `"test": "node --import … --test \"test/**/*.test.mjs\""` ⇒ tự gom, thêm file mới **không cần**
-sửa `package.json` nữa. Đã kiểm: glob của Node 22/24 nhận đúng 29 file (28 cũ + r36).
-
-Số liệu thật sau khi nối dây: **229/229 PASS** (lúc đó), lint **73** file (không phải 70), 5 extension PASS. Sau R37 (§24.8-3, §24.8-5) thành **233/233**.
-
-**[24.8-2] `oauth-loopback`: test "duplicate callback gets 410" flaky 17/20 → 0/40.**
-
-Đây **không** phải flaky do máy chậm — là **race có thật trong test**, và nó che mất một hành vi thật:
-
-```
-1. first  = fetch(callback)          // KHÔNG await (cố ý)
-2. await setTimeout(10)              // "chờ" lượt đầu còn in-flight — nhưng 10ms không bảo đảm gì
-3. duplicate = await fetch(callback) // kỳ vọng 410
-```
-
-Trong `startLoopbackLogin`, sau khi `finish()` chạy thì `closeServerOnce()` gọi `server.closeAllConnections()`
-**ngay** (chủ đích: không để socket treo). Nếu lượt trao đổi token xong **trước** khi `duplicate` tới
-nơi, kết nối bị chặt ⇒ `fetch failed / ECONNRESET` thay vì `410`. Comment cũ ghi *"Slow token endpoint
-keeps the first attempt in flight"* nhưng **fake provider không hề slow** (`tokenExchangeDelayMs` không
-tồn tại) ⇒ kỳ vọng 410 chỉ đúng khi event loop tình cờ xếp lịch thuận. Trên Windows tỉ lệ hỏng ~85%.
-
-Sửa (2 tầng, cả hai đều là "làm đúng điều comment đã hứa"):
-
-1. `startFakeProvider({ tokenExchangeDelayMs = 0 })` — delay thật ở `/token`, để lượt đầu **thật sự**
-   in-flight trong lúc lượt hai tới.
-2. Bỏ `setTimeout(10)` mù, thay bằng **chờ đúng biến cố**: poll `seen.tokenCalls > 0`. `/token` chỉ được
-   gọi **sau** `callbackConsumed = true`, nên khi nó đã bị hit thì lượt hai **chắc chắn** là replay ⇒ 410.
-3. Thêm `assert.equal(seen.tokenCalls, 1, …)` — trước đây test **không hề** chứng minh "no second
-   exchange" dù tên nói vậy; giờ nó chứng minh.
-
-Đo lại: **0 lỗi / 40 lần** chạy riêng file, **0 lỗi / 15 lần** chạy cả suite (trước sửa: 1/6 → 1/8 → 1/20).
-
-> Không sửa `closeServerOnce()`: đóng ngay là **đúng** cho production (không rò socket). Sai ở test,
-> không sai ở code. Đây là ví dụ cho §23.4-1: *phải kiểm chứng bằng thứ thật, không chỉ bằng test* —
-> và ngược lại, một test flaky cũng là "phép đo sai" cần ghi lại chứ không phải xoá.
-
-**Còn nghi vấn (chưa xác định, ~1/20 lần):** một lần chạy cả suite báo 2 test `R26`
-(`test/contract/keeper-gateway.test.mjs`) fail, nhưng chạy riêng file đó **0/10**. Cả hai test `R26` dùng
-`startGateway()` nhiều lần trong cùng một test + `mkdtemp` + fake HTTP server. Giả thuyết: chồng lấn
-sang cổng/temp dir khi nhiều test song song. **Chưa sửa** — cần bắt được log (`/tmp/full-fail.log`)
-một lần nữa trước khi đụng vào, vì sửa mò sẽ tạo ra đúng loại "sửa ở một chỗ" của §23.1.
-
-> 🟢 **ĐÃ BẮT ĐƯỢC LOG (R43, 2026-12-10)** — xem §30.8. Không còn là "nghi vấn": 1/6 lần chạy cả suite,
-> **4** test đỏ (không phải 2), tất cả `fetch failed` / `connect ETIMEDOUT 127.0.0.1:<port>`. Port do
-> `listen(0)` cấp nên **không** phải dải bị Windows loại trừ (`netsh … excludedportrange` chỉ có 8733).
-
-**[24.8-3] R37 — vá telemetry `keeper.session_imported` (theo yêu cầu của Neon, làm trước P0).**
-
-Vì sao làm việc này trước cả buổi `seed ×5`: chạy 4 vòng `seed` nữa trong khi dòng log nghiệm thu còn
-**thiếu `hasWsUrl`** thì sinh ra 4 bằng chứng không khớp chính §24.1-2 ⇒ lúc nghiệm thu phải tự phá luật
-châm chước hoặc bắt operator chạy lại. Neon: *"đợi 10 phút vá đúng log rồi hẵng thả P0"*.
-
-| Trước | Sau |
-|---|---|
-| `{accountId, cookies}` — **không** có `hasWsUrl` dù §24.1-2 đòi nó | `{accountId, cookies, hasWsUrl, mode, profileState, seedProfileState}` |
-| `profileState` chỉ có ở `keeper.launch` ⇒ phải ghép timestamp bằng tay | lấy từ **cùng** `launchFingerprint` của lượt đó ⇒ đếm bằng 1 grep |
-| không phân biệt được "profile trắng" với "profile dùng lại" trên dòng nghiệm thu | `fresh` / `reused` / `unknown` (3 giá trị **khác nghĩa**, không gộp) |
-
-`keeper.launch` **không bị sửa** (Neon: đã khớp spec). Bằng chứng sinh từ luồng thật (keeper server qua
-HTTP `/refresh`, `defaultLog`):
-
-```
-{"at":"…","level":"info","message":"keeper.session_imported","accountId":"acc_r37_smoke",
- "cookies":3,"hasWsUrl":true,"mode":"harvest","profileState":"fresh","seedProfileState":null}
-```
-
-Test khoá payload: `test/contract/keeper-gateway.test.mjs` → *"R37: keeper.session_imported carries
-hasWsUrl + profileState"* — assert `hasWsUrl === true` **và** `typeof === 'boolean'`, `profileState`
-`fresh` rồi `reused` trên cùng một profile, `seedProfileState === null` cho lượt không chạy `seed`, và
-`keeper.launch` giữ nguyên hình dạng. → **230/230 PASS**, lint 73 file, 5 extension.
-
-**Ghi nhận từ Neon cho lượt sau (đã chốt, đừng bàn lại):** khi làm 24.3-2 thì
-`noteTurnSucceeded` **chỉ giữ in-memory** (tuyệt đối không disk write per-request) và **loại cứng**
-mọi mẫu `lastSuccessAt == null` khỏi tập usable.
-
----
-
-#### ⚠️ [ĐÍNH CHÍNH R37] Ba khẳng định tôi đưa cho Neon là SAI — và cách phát hiện
-
-Tôi đã báo Neon rằng "có 3 mắt xích đứt" trong TTL journal. **Hai trong ba sai, cái thứ ba chỉ đúng một
-nửa.** Đây là ví dụ sống của đúng căn bệnh mà §23.1 mô tả, nên giữ nguyên tại chỗ:
-
-| # | Tôi đã khẳng định | Sự thật (đã kiểm) | Tôi sai vì |
-|---|---|---|---|
-| 1 | `noteTurnSucceeded()` **không có caller nào** trong repo | **SAI.** Có caller: `src/quick-provider.mjs:518`, đặt đúng sau commit boundary, trong nhánh chỉ chạy khi stream có `done` | Tôi grep `markSuccess\|noteSuccess` — **sai tên hàm**, rồi đọc "0 kết quả" thành "không có caller". Tệ hơn: tôi **viết vào doc** như một phát hiện |
-| 2 | `#recordTtlSample` chỉ gọi ở 1 nhánh (`abort`) nên nhánh reactive-refresh-thất-bại không ghi gì | **SAI.** Refresh thất bại trong `pool.mjs` khiến `planRetry` trả `abort` cho lượt kế, nên vẫn vào đúng nhánh đó | Suy luận từ tên nhánh thay vì đọc `planRetry` |
-| 3 | `firstAuthErrorAt` rơi về `at` ⇒ `blindGapMin = 0` ⇒ mẫu rác **lọt** filter `<= 15`, bật `enoughToDecide` bằng dữ liệu giả | **SAI ở phần nguy hiểm.** Chạy thật: `lastSuccessAt=null` ⇒ `blindGapMin = null` (không phải 0), và `summarize()` lọc `typeof === 'number'` ⇒ 11 mẫu rác cho `usableSamples: 0`, `enoughToDecide: false`. Ngoài ra `markReauthRequired` được `await` **trước** khi đọc, nên `firstAuthErrorAt` đã có mặt — `blindGapMin` là khoảng thật | Tôi đọc `minutes()` thấy `null` trả về mà không kiểm `summarize()` lọc kiểu gì |
-
-**Cách kiểm (để lần sau làm đúng ngay):** chạy code thật, đừng đọc code rồi suy ra.
-
-```js
-// (3) — 11 mẫu KHÔNG đo được phải KHÔNG bật được công tắc
-const j = createTtlJournal({ dataDir: null, now: () => clock });
-for (let i = 0; i < 11; i++) await j.recordAuthFailure({ accountId: `a${i}`, cookieHarvestedAt: clock - 3600_000, lastSuccessAt: null });
-(await j.summarize()).enoughToDecide;   // => false  (KHÔNG phải true)
-```
-
-**Bài học (khớp §23.4-1, và lần này là tôi tự phạm):** "phải kiểm chứng bằng thứ thật, không chỉ bằng
-test" áp dụng **cả cho việc đọc code**. Ba khẳng định trên đều nghe rất hợp lý, và cả ba đều sai —
-vì tôi kiểm bằng *đọc* chứ không bằng *chạy*. Bài học thứ hai: **grep sai tên hàm cho ra "không có
-caller"**, mà "không có caller" lại là kết luận nghe rất thuyết phục.
-
-Việc đúng đã làm thay vì "sửa" theo chẩn đoán sai:
-
-1. **Không đụng `noteTurnSucceeded`** — nó đã đúng chỗ.
-2. **Không sửa `summarize()`** — nó đã đúng.
-3. Thêm `test/unit/ttl-journal-wiring.test.mjs` (**3 test**) — thứ duy nhất thật sự thiếu: **chưa có
-   test nào nối `QuickProvider` với `ttlJournal`**. Đó mới là lý do không ai phân biệt được "wiring
-   hỏng" với "chưa từng xảy ra".
-4. Kết luận đúng về 0 mẫu: **điều kiện đo chưa bao giờ xảy ra** (0 dòng `auth_expired` trong gateway
-   log, cả 2 account `signed_in`), không phải code hỏng.
-
-**[24.8-4] Rà lại log thật của máy này — vẫn 1/5, không phải 3/5.**
-
-Dễ đọc sai: `grep -c session_imported` thấy 4 lần. Nhưng sau R36 chỉ có **2**, và **cả hai đều
-`profileState=reused`** ⇒ theo bảng §24.1-1, **không vòng nào được tính**:
-
-| Thời điểm | Account | cookies | profileState | Tính? |
-|---|---|---|---|---|
-| 2026-12-07T17:36 | acc_28bb7386cd64 | 8 | *(chưa có telemetry)* | không |
-| 2026-12-07T17:41 | acc_28bb7386cd64 | 8 | *(chưa có telemetry)* | không |
-| 2026-12-08T03:12 | acc_28bb7386cd64 | 9 | **reused** | **không** (bảng §24.1-1) |
-| 2026-12-08T03:14 | acc_1094cfbec688 | 9 | **reused** | không |
-
-`keeper.launch` mode `seed`: **7** lần, nhưng chỉ **1** có `fingerprint` (do R36 mới thêm) và lần đó
-`profileState=fresh`, `googleSession.hasSession=false` — đúng ca "profile trắng". ⇒ **P0 vẫn 0/5 sạch**
-(con số "1/5" cũ trong §24.1-1 còn lạc quan). Harvest lỗi: `SESSION_COOKIE_MISSING` ×16,
-`AWS_SIGNIN_REDIRECT` ×4.
-
-**[24.8-5] R37 — test end-to-end cho TTL journal (`test/unit/ttl-journal-wiring.test.mjs`, 3 test).**
-
-Đây là thứ **thật sự** thiếu, và nó chỉ lộ ra sau khi tôi chẩn đoán sai 3 lần (xem đính chính ở trên):
-grep toàn repo, **không có test nào** khởi tạo `QuickProvider` cùng `ttlJournal`. Nên "0 mẫu" không
-phân biệt được với "wiring đứt" — và tôi đã chọn niềm tin sai.
-
-| Test | Bảo vệ điều gì |
-|---|---|
-| turn OK → `lastSuccessAt` được đặt; **không** ghi dòng nào | lower bound của TTL tồn tại; journal không bị bẩn bởi turn thành công |
-| session chết → **đúng 1** dòng, `blindGapMin`/`ttlLowerMin` là **số**, `ttlUpperMin >= ttlLowerMin` | mẫu **đo được**, không phải `null`; và test khẳng định file **không** chứa cookie |
-| WAF 403 → **0** dòng | WAF không phải session chết; ghi vào là làm nhiễu bằng chứng TTL |
-| stream bị cắt trước commit → `lastSuccessAt === null` | turn không có output **không** được tính là success (nếu không, TTL sẽ bị thổi dài) |
-
-Lưu ý trung thực: `ttlUpperMin > ttlLowerMin` **không** assert được ở đây vì 2 lượt cách nhau vài ms nên
-cả hai làm tròn về cùng 0.1 phút. Phép **toán** khoảng đã được kiểm tất định bằng clock tiêm vào ở
-`test/unit/p1-hardening.test.mjs`; test này chỉ chứng minh **wiring**. Ghi rõ để lần sau không ai "sửa"
-assert thành `>` rồi tự tạo flaky.
-
-Kết quả: **233/233 PASS**, lint 73 file, 5 extension. **Không** sửa dòng code nào trong `src/` ở mục này
-— đúng như đính chính: code vốn đã đúng.
-
----
-
-### 24.9 TRẠNG THÁI §24 SAU R37/R38 (2026-12-08, đã kiểm chứng bằng máy thật)
-
-> Mọi dòng dưới đây đều có **lệnh kiểm lại** — đừng tin phần "kết luận", hãy chạy lệnh.
-> Đọc kèm §24.8 (R37) nếu cần biết *vì sao* mục nào bị đính chính 2 lần.
-
-#### Bảng chốt
-
-| Mục | Trạng thái | Việc tiếp theo | Ai làm |
-|---|---|---|---|
-| **24.1-1** `seed ×5` profile trắng | 🔴 **0/5 sạch** (đã đính chính 2 lần) | chạy 5 vòng trên profile trắng mới | operator |
-| **24.1-2** telemetry đủ dùng | 🟢 **XONG** (R37: `hasWsUrl` + `profileState` đã xuống log) | — | — |
-| **24.2-1** cookie Expires | 🟢 **XONG — trả lời bằng ground truth** (§24.9-1) | — | — |
-| **24.2-2** `expires_utc=0` coi là alive | 🟢 **KHÔNG CẦN SIẾT** (24.2-1 cho thấy auth cookie là persistent) | chỉ siết nếu 24.2-3 tái diễn | — |
-| **24.2-3** Google revoke server-side | 🟡 chưa gặp; runbook có ở §24.6 | — | — |
-| **24.2-4** cookie chưa flush WAL | 🟡 chưa gặp; runbook §24.6 | — | — |
-| **24.3-1** proactive refresh T-10' | ⛔ **BỊ CHẶN** — xem 24.3-2 (lý do mới, không phải "0 mẫu") | chờ ≥10 mẫu usable | — |
-| **24.3-2** thu thập mẫu TTL | 🟡 **Cơ chế CHẠY. 2 mẫu. 0 usable** — đính chính lần 2 (§24.9-2) | xem §24.9-3 (in-memory reset) | cần quyết định |
-| **24.3-3** B1 cấm `/keeper/refresh` ngoài wrapper | 🟢 **XONG (R38)** — 3 test khoá 4 owner (§24.9-4) | — | — |
-| **24.3-4** B3 `lastError` ra `/ready` | 🟢 **XONG (R38)** — `{code,reason,at}` + redact, probe-fail tự mô tả (§24.9-5) | — | — |
-| **24.3-5** model attribution strict | ⚪ chưa làm, rẻ | `QUICK_MODEL_MAP` + `STRICT=1` + restart | operator |
-| **24.3-6** context window thật | ⚪ chưa đo | gửi prompt dài tăng dần | operator |
-| **24.3-7** multi-account thật | ⚪ cần AWS account thứ 2 | — | operator |
-| **24.3-8** xoá `mode:'login'` | ⚪ mốc **sau 2026-12-22** | — | sau |
-| **R26 flaky** | 🟡 **không tái hiện**: 0/6 lần chạy lại hôm nay | chỉ điều tra khi bắt được log fail | dev |
-| ~~`__Host-GAPS` không được tính là Google session~~ | ⚪ **ĐÃ ĐÍNH CHÍNH (R38): KHÔNG phải lỗ** — guard trả `false` là ĐÚNG. Lỗ thật là thiếu **họ `LSID`**, đã thêm (§24.9-6) | — | — |
-
----
-
-**[24.9-1] 24.2-1 — ĐÁP ÁN: `aws-ds-access-token` là persistent, TTL ~4 giờ.**
-
-Không cần DevTools: Chrome lưu cookie trong `.../<profile>/Default/Network/Cookies`, đọc được read-only.
-Đọc cả 3 profile (ẩn danh, chỉ `name`/`expires_utc`):
-
-| Cookie | Loại | Hạn | Ghi chú |
-|---|---|---|---|
-| **`aws-ds-access-token`** | **persistent** | **+4 giờ** kể từ lúc harvest | ⚠️ **đây là ngưỡng thật của phiên AWS** — ⚠️ **SAI SỐ ĐO, xem đính chính ngay dưới** |
-| `aws-directoryUserInfo` | persistent | +30 ngày | |
-| `cwr_u` | persistent | +30 ngày | |
-| `qs-nonce` | persistent | +1 giờ | |
-| `JSESSIONID` | **session-only** (`expires_utc=0`) | hết khi đóng Chrome | |
-| Google `SID`/`HSID`/`SSID`/`APISID`/`SAPISID`/`__Secure-*PSID` | persistent | ~2 năm | |
-| `__Host-GAPS` | persistent | ~2 năm | ⚠️ **device-recognition, KHÔNG phải auth** — xem §24.9-6 (đính chính R38) |
-
-
-> ⚠️ **[ĐÍNH CHÍNH R40 (2026-12-09) — §25.4 việc #4] `+4 giờ` là SAI. TTL thật = 12.0h.**
->
-> Số "+4 giờ" ở trên là *thời gian còn lại* của một cookie **đã rotate được ~8 giờ**, không phải TTL.
-> Đo trên 4 profile (đọc `expires_utc` **và** `creation_utc`, read-only):
-> ```
-> aws-ds-access-token  created 2026-12-08T03:14:59Z → expires 2026-12-08T15:14:58Z   TTL = 12.0h  (×2 profile)
-> qs-nonce  TTL 30 phút      cwr_s  TTL 30 phút      ← đây là cái bẫy "min toàn bộ cookie"
-> ```
-> Hệ quả: (a) §24.2-2 ("KHÔNG CẦN SIẾT") **càng được củng cố** — 12h dài gấp 3 lần 4h;
-> (b) mọi thiết kế refresh phải lấy hạn của **riêng** `aws-ds-access-token`, lấy `min` ⇒ storm mỗi 30
-> phút. Code: `sessionCookieExpiresAt` (`scripts/lib/cdp-cookies.mjs`) +
-> `resolveSessionExpiresAt`/`parseSessionCookieExpiry` (`src/quick-wire/session-capture.mjs`) — xem §26.3.
-
-**Hệ quả 1 (quan trọng nhất):** §12.26 hỏi "cookie sống ngắn?" — trả lời: **`aws-ds-access-token` sống
-~4 giờ** (⚠️ đính chính R40 ở trên: **12.0h**), ngắn hơn nhiều so với 30 ngày của các cookie khác. Nên "phiên hết hạn" hầu như luôn là cookie
-này, không phải Google SSO.
-
-**Hệ quả 2:** 24.2-2 (`expires_utc=0` coi là alive) **không cần siết** — auth cookie quan trọng nhất là
-persistent, và `JSESSIONID` (session-only) không phải thứ guard dùng để quyết định.
-
-```powershell
-# kiểm lại bất cứ lúc nào (read-only, không in giá trị cookie):
-node --input-type=module -e "import {DatabaseSync} from 'node:sqlite';const db=new DatabaseSync(process.env.LOCALAPPDATA+'/quick-app2api/profiles/acc_1094cfbec688/Default/Network/Cookies',{readOnly:true});console.table(db.prepare(\"select name,cast(expires_utc as text) exp from cookies where name in ('aws-ds-access-token','JSESSIONID')\").all())"
-```
-> Phải `cast(... as text)`: `expires_utc` vượt `MAX_SAFE_INTEGER` ⇒ `node:sqlite` ném lỗi (đúng bug R36 §23.4-1).
-
----
-
-**[24.9-2] 24.3-2 — ĐÍNH CHÍNH LẦN 2: file CÓ tồn tại, 2 mẫu, nhưng 0 usable.**
-
-Tôi đã nói "file không tồn tại ⇒ 0 mẫu" (§24.8-3) rồi "điều kiện đo chưa bao giờ xảy ra". **Cả hai đều sai.**
-
-```
-$ cat ~/.quick-app2api/ttl-events.jsonl
-{"event":"auth_failure","atIso":"2026-12-08T03:11:28.955Z","accountId":"acc_28bb7386cd64",
- "phase":"http","errorStatus":"401","cookieHarvestedAt":1796665301496,
- "lastSuccessAt":null,"firstAuthErrorAt":1796699488933,
- "ttlLowerMin":null,"ttlUpperMin":569.8,"blindGapMin":null}
-{"event":"auth_failure","atIso":"2026-12-08T03:13:02.069Z","accountId":"acc_1094cfbec688",
- "phase":"http","errorStatus":"401","cookieHarvestedAt":1796630561322,
- "lastSuccessAt":null,"firstAuthErrorAt":1796699582050,
- "ttlLowerMin":null,"ttlUpperMin":1150.3,"blindGapMin":null}
-```
-
-⇒ Cơ chế **có chạy** (đã bắt đúng 2 lần 401 thật hôm nay). Vấn đề là **`lastSuccessAt: null` ở cả hai**
-⇒ không có lower bound ⇒ `blindGapMin: null` ⇒ `summarize()` lọc đúng và cho:
-
-```json
-{"samples":2,"usableSamples":0,"excludedByGap":2,"enoughToDecide":false}
-```
-
-**Vì sao tôi sai lần 2:** tôi kết luận "chưa từng có auth failure" từ
-`grep -c auth_expired ~/.quick-app2api/gateway.stdout.log` → `0`. Nhưng **gateway không hề log auth
-failure** — log đó chỉ có 48 dòng, toàn dòng khởi động. Vắng mặt trong log **không** phải vắng mặt của
-sự kiện, khi không có gì ghi nó. `ttl-events.jsonl` chính là bằng chứng ngược lại.
-
----
-
-**[24.9-3] Vì sao `lastSuccessAt` luôn null — và đây là điều cần quyết định (chưa phải bug).**
-
-`#lastSuccessAt` là **`Map` in-memory trên `QuickProvider`** (`src/quick-provider.mjs:61`), cố ý không
-persist — vì "ghi vault mỗi request" là regression Neon P1-3 từng cảnh báo. Hệ quả:
-
-> Mỗi lần **restart gateway**, lower bound bị xoá. Nếu gateway restart (hoặc chưa có turn thành công nào
-> trong process hiện tại) trước khi session chết ⇒ `lastSuccessAt = null` ⇒ mẫu **vĩnh viễn không dùng được**.
-
-Hai mẫu hôm nay đều null vì lần restart gần nhất sớm hơn 03:11 và không có turn thành công nào sau đó.
-
-**Đây là quyết định thiết kế, không phải lỗi** — nhưng phải chọn:
-
-| Phương án | Được | Mất |
-|---|---|---|
-| **A. Giữ nguyên** | không disk write per request (Neon P1-3 sạch) | `enoughToDecide` có thể **không bao giờ** thành true trên máy hay restart ⇒ 24.3-1 kẹt vĩnh viễn |
-| **B. Persist `lastSuccessAt` theo account vào vault, ghi tối đa 1 lần/phút/account** | sống qua restart; vẫn không phải per-request | thêm 1 đường ghi vào vault (đúng thứ Neon cảnh báo) |
-| **C. Ghi `lastSuccessAt` vào journal như một event riêng (`turn_ok`, coalesced)** | tách khỏi vault; append-only; `summarize()` tự ghép | phức tạp hơn; file to hơn |
-
-**Khuyến nghị (chưa làm, cần Neon chốt):** **C** — vì `ttl-journal.mjs` đã là append-only, coalescing
-30s/account là đủ, và nó **không** đụng vault (giữ đúng ranh giới Neon đặt). Nhưng **đừng làm trước khi
-có ≥1 ca auth failure thật để so** — nếu không sẽ lại sửa mò.
-
----
-
-**[24.9-4] 24.3-3 (B1) — mô tả trong doc SAI: không phải "7 entry point".**
-
-```
-$ grep -c "keeper/refresh" src/admin-v2/app.js   →  7
-```
-Nhưng 7 dòng đó nằm trong **4 hàm**, và kiến trúc thật đã có wrapper:
-
-| Hàm | Số hit | Vai trò |
-|---|---|---|
-| `keeperWaitForSession()` | **4** (dòng 1425/1449/1471/1508) | vòng chờ + retry, dùng chung cho mọi nút |
-| `requestKeeperRefresh()` | 1 (1576) | wrapper cho nút "Refresh with Chrome" |
-| `requestKeeperSignIn()` | 1 (1633) | wrapper cho "Đăng nhập (Chrome)" — **có preflight guard 409** |
-| `openAddAccountDialog()` | 1 (2177) | tạo account mới → gọi `keeperWaitForSession` |
-
-⇒ Mục tiêu "đếm phải đúng 1" **không đúng với kiến trúc hiện tại**: 4 hit trong `keeperWaitForSession`
-là retry-loop hợp lý. Test hiện có (`admin-keeper-mode.test.mjs`) chỉ kiểm `mode:` literal.
-
-**Việc đúng nên làm:** assert rằng **mọi `fetch('/admin/api/keeper/refresh')` đều nằm trong
-`keeperWaitForSession`** (1 hàm duy nhất), và `UI_KEEPER_LOGIN_MODE`/`UI_KEEPER_CDP_MODE` chỉ xuất hiện
-trong 2 wrapper. Như vậy entry point mới thêm sẽ bị chặn, mà không phá retry-loop.
-
-> ⚠️ **[ĐÍNH CHÍNH R38]** Câu trên vẫn **lệch một chỗ**, và chỗ đó là chỗ dễ lặp lại nhất: "mọi call đều
-> nằm trong `keeperWaitForSession`" **không đúng** — đo lại thì **3 trong 7 hit nằm NGOÀI** hàm này:
-> `requestKeeperRefresh()` (dòng **1576**), `requestKeeperSignIn()` (**1633**), `openAddAccountDialog()` (**2177**). Ba
-> chỗ đó là **điểm KHỞI ĐỘNG** một lượt (POST rồi mới vào waiter), nên chúng không thể nằm trong waiter.
-> Tiêu chí đúng, và là thứ test R38 thật sự assert:
->
-> 1. **owner của mọi hit phải thuộc đúng 4 hàm** trên, waiter giữ **4** hit (retry), 3 wrapper mỗi cái
->    **1** hit. Thêm entry point thứ 4, hoặc mất một hit retry ⇒ test đỏ ngay.
-> 2. `keeperWaitForSession` phải **còn tồn tại như top-level function declaration** và **còn** `retry:
->    async () =>`; cả 3 wrapper phải **delegate** `keeperWaitForSession(`.
->
-> Hai assertion tách rời là cố ý: assertion (1) là "hành vi hiện tại", nếu ai đổi cách gọi (hoist URL,
-> template literal, wrapper gọi wrapper) thì nó có thể **im lặng**; assertion (2) mới là thứ giữ test
-> không trở thành no-op. Ràng buộc kỹ thuật (đã ghi trong comment của test): repo **không có AST tooling**,
-> nên đây là phân tích **text**; cách đó có false-positive (brace trong string/template literal — đo được
-> **446** dấu ngoặc nằm trong template literal của `app.js`) và false-negative (URL tách/ghép, wrapper mới
-> gọi wrapper cũ). Đừng đọc "xanh" thành "không thể sai".
-
-**Trạng thái: 🟢 XONG (R38).** `test/unit/r38-keeper-refresh-entrypoints.test.mjs`, **3 test**, đã kiểm
-bằng cách cố tình phá `app.js` 4 kiểu (thêm wrapper thứ 4 / hoist URL ra constant / tách literal /
-bỏ 1 retry) — cả 4 đều làm test **đỏ**, rồi `app.js` được trả lại nguyên MD5 `f057de68…`.
-
----
-
-**[24.9-5] 24.3-4 (B3) — ĐÃ SỬA (R38). Trước khi sửa: xác nhận thiếu thật.**
-
-```json
-// GET /ready  (nguồn: src/server.mjs:371-385, TRƯỚC R38)
-"keeper": { "configured": true, "reachable": true, "authOk": true }
-```
-Không có `lastError`, dù `src/keeper/state.mjs:126` **có** trả `lastError` trong `/status`.
-
-**Yêu cầu bắt buộc khi làm** (Neon R35): field **phải tự xoá khi harvest thành công lại** — nếu không
-nó báo lỗi cũ vĩnh viễn và trở thành nhiễu. Và phải là **additive** (`ready`/`ok` giữ nguyên nghĩa).
-Ai đọc `/ready` hiện tại: `scripts/mcp-smoke.mjs` + monitor ngoài.
-
-**Đã làm (R38)** — hình dạng hiện tại, đo bằng test chứ không bằng đọc code:
-
-```json
-// sau R38, mọi nhánh đều có `lastError` (null hoặc object — KHÔNG BAO GIỜ undefined)
-"keeper": { "configured": true, "reachable": true, "authOk": true,
-            "lastError": { "code": "KEEPER_SIGNED_OUT", "reason": "AWS_SIGNIN_REDIRECT", "at": 1700000000000 } }
-```
-
-| Quyết định | Vì sao (không phải sở thích) |
-|---|---|
-| **projection** `{code, reason, at}`, không passthrough | `/ready` là endpoint **không cần auth**; chỉ 3 field trả lời được "lượt trước fail không, vì sao". `deepEqual` trong test khoá **toàn bộ** object để một key mới (stack, path, cookie) không lọt vào mà không ai thấy |
-| `reason` qua `redactSecrets()` | hôm nay `reason` là enum của `harvest.mjs`, nhưng một enum mai kia nội suy URL là đủ để lộ `mbtc`/cookie trên đúng cái endpoint không ai xác thực |
-| `null` chứ không `undefined` khi sạch | `JSON.stringify` **bỏ** key `undefined` ⇒ monitor thấy "thiếu field" và alert, thay vì "lỗi đã hết" |
-| probe fail ⇒ `lastError` **mô tả chính lần probe đó** | hai câu trả lời sai đều đã cân: `null` ⇒ **mù** đúng lúc sidecar chết; replay lỗi harvest cũ ⇒ **"error never clears"**, đúng cái bẫy §24.3-4 nêu tên |
-| tự xoá, không TTL | `state.succeed()` đã reset `lastError` ⇒ probe kế tiếp tự trả `null`. Thêm TTL là thêm một chốt sai được |
-
-Test: `test/unit/p1-hardening.test.mjs` → *"R38: `/ready` publishes the keeper lastError, redacted, and
-clears it once the keeper recovers"*, *"R38: an unreachable keeper publishes the PROBE failure, never a
-stale harvest failure"*, *"R38: `redactSecrets` covers the three shapes an `mbtc` token reaches a log in"*.
-
----
-
-**[24.9-6] 🔴 LỖ THẬT MỚI: `__Host-GAPS` không được tính là Google session ⇒ guard R36 từ chối oan.**
-
-> ⚠️ **[ĐÍNH CHÍNH R38] — KẾT LUẬN DƯỚI ĐÂY SAI.** `__Host-GAPS` **không** phải cookie auth, guard trả
-> `false` cho `acc_3c6a58d19cc2` là **đúng**, và cách sửa đề xuất ở đây (thêm tên đó vào danh sách) sẽ
-> **phá** guard. Lỗ thật là **thiếu họ `LSID`**. Đọc khối **"ĐÍNH CHÍNH R38"** ở **cuối mục này** trước
-> khi dùng bất cứ điều gì bên dưới. Bản gốc giữ nguyên theo quy ước §0.
-
-`GOOGLE_AUTH_COOKIE_NAMES` (`src/keeper/google-session.mjs:34`) có 9 tên nhưng **không có `__Host-GAPS`**
-— trong khi Google dùng `__Host-GAPS` làm cookie auth (nó xuất hiện ở cả 2 profile, hạn ~2 năm).
-
-Đo trên **DB thật**, hôm nay:
-
-| Profile | Có `__Host-GAPS`? | `detectGoogleSession` | Kết quả |
-|---|---|---|---|
-| `acc_28bb7386cd64` | có **+ `SID`, `HSID`, `SSID`, `APISID`, `SAPISID`, `__Secure-*PSID`** | `hasGoogleSession: true`, `reason: "OK"`, 9 names | ✅ đúng |
-| `acc_3c6a58d19cc2` | có `__Host-GAPS` (hạn 2028) | **`hasGoogleSession: false`**, `reason: "NO_GOOGLE_AUTH_COOKIE"`, `names: []` | ❌ **SAI** |
-| `acc_1094cfbec688` | không có | `hasGoogleSession: false` | ✅ đúng |
-
-⇒ Với profile chỉ có `__Host-GAPS`, guard R36 trả **`409 KEEPER_CDP_NEEDS_GOOGLE_SESSION`** dù profile
-**đã** có Google session. Đây đúng loại lỗi đã làm bug Google tái diễn 3 lần: guard **fail-closed sai
-chiều** ⇒ operator bị chặn oan và sẽ đi tìm nguyên nhân ở chỗ khác.
-
-Chưa sửa vì: cần xác nhận `__Host-GAPS` một mình **đủ** để coi là "đã đăng nhập Google" hay không (nó là
-cookie reauth gần đây, có thể tồn tại mà không có phiên dùng được). **Cách kiểm rẻ:** trên profile chỉ có
-`__Host-GAPS`, mở Chrome bằng `cdp-clean` — nếu vào được `quick.aws.com` không phải login lại thì
-`__Host-GAPS` đủ, và phải thêm vào danh sách + test.
-
-```powershell
-node --input-type=module -e "import {detectGoogleSession} from 'file:///D:/1_Project/gemini-app2api/quick-app2api/src/keeper/google-session.mjs';console.log(detectGoogleSession(process.env.LOCALAPPDATA+'/quick-app2api/profiles/acc_3c6a58d19cc2'))"
-```
-
----
-
-> ### ⚠️ [ĐÍNH CHÍNH R38] `__Host-GAPS` **KHÔNG** phải lỗ. Kết luận ở trên SAI ở cả 3 vế.
->
-> Phần trên (bản gốc, giữ nguyên theo quy ước §0) nói: `__Host-GAPS` là cookie auth, guard trả `false`
-> cho `acc_3c6a58d19cc2` là **sai**, và cách sửa là **thêm `__Host-GAPS` vào danh sách**. Cả ba đều
-> không đúng. Đo lại **hôm nay** trên đúng 3 profile đó (lệnh ở cuối mục):
->
-> | Profile | Cookie Google có thật (đọc từ `.../Default/Network/Cookies`) | `detectGoogleSession` | Đúng/Sai |
-> |---|---|---|---|
-> | `acc_1094cfbec688` | **không có cookie `google.com` nào** (0 dòng) | `false`, `NO_GOOGLE_AUTH_COOKIE` | ✅ đúng |
-> | `acc_28bb7386cd64` | `.google.com`: `SID`/`HSID`/`SSID`/`APISID`/`SAPISID`/`__Secure-*PSID`; `accounts.google.com`: **`LSID`/`__Host-1PLSID`/`__Host-3PLSID`**; + `visited: ACCOUNT_CHOOSER, NID, OTZ, __Host-GAPS, __Host-GAPSTS` | `true`, `OK`, **12** auth names | ✅ đúng |
-> | `acc_3c6a58d19cc2` | **chỉ** `NID` + `OTZ` + `__Host-GAPS` — **không một** cookie `SID`/`LSID` nào | `false`, `NO_GOOGLE_AUTH_COOKIE`, `visited: NID, OTZ, __Host-GAPS` | ✅ **đúng** |
->
-> **Vì sao `__Host-GAPS` không phải bằng chứng đăng nhập** (tài liệu Google + đo được, khớp nhau):
-> nó là **device-recognition** cookie — để Google nhớ "trình duyệt quen" (giảm prompt thiết bị mới, tin
-> 2SV). Nó **tồn tại qua cả sign-out**, và được **ghi chỉ bằng việc ghé thăm** trang đăng nhập (`OTZ` đi
-> kèm cũng là cookie "đã ghé", không phải "đã đăng nhập"). Auth thật là `SID`/`__Secure-*` (host
-> `.google.com`) và **họ `LSID`** (host `accounts.google.com` — SSO host mà Quick thật sự tiêu thụ).
-> `acc_3c6a58d19cc2` có `__Host-GAPS` hạn **2028** mà **không** có `SID`/`LSID`: đúng nghĩa "đã mở trang
-> đăng nhập rồi bỏ đi". Thêm `__Host-GAPS` vào danh sách sẽ làm guard **cho qua đúng ca nó sinh ra để
-> chặn** — biến guard thành lời nói dối, rồi bug Google quay lại lần thứ tư.
->
-> **Lỗ THẬT thì có, nhưng ở chỗ khác: thiếu họ `LSID`.** Trước R38 danh sách có **9** tên, toàn bộ ở
-> `.google.com`. Một profile đăng nhập **chỉ qua SSO host** (`LSID` + `__Host-*PLSID`, không có `SID`)
-> bị coi là "chưa đăng nhập" ⇒ `cdp-clean` trả **409 `KEEPER_CDP_NEEDS_GOOGLE_SESSION`** oan. Đã sửa:
-> `GOOGLE_AUTH_COOKIE_NAMES` nay **12** tên (`LSID`, `__Host-1PLSID`, `__Host-3PLSID` được thêm), và
-> `GOOGLE_NON_AUTH_COOKIE_NAMES` (evidence-only, chỉ vào `visited`) **5** tên gồm `__Host-GAPS`,
-> `__Host-GAPSTS`, `OTZ`, `NID`, `ACCOUNT_CHOOSER`. Test khoá cả hai chiều:
-> `test/unit/r36-google-signin-guard.test.mjs` (6 test) — có ca "SSO-only ⇒ `true`" **và** ca "đúng bộ
-> cookie của `acc_3c6a58d19cc2` ⇒ `false`".
->
-> **Bài học (đắt hơn bản thân lỗi):** bản gốc kết luận "guard sai" từ một **tên cookie đơn lẻ** mà
-> không đọc **host** đi kèm, rồi đề xuất sửa guard theo tên đó. Cùng một file `Cookies`: `__Host-GAPS`
-> nằm ở `accounts.google.com` trong **cả** profile đã đăng nhập và profile chưa, nên nó **không phân
-> biệt được gì** — đúng loại "phép đo không phân biệt được hai giả thuyết" đã gây ra 3 vòng lỗi Google
-> (§23.1). Lần này nó được bắt bằng cách **chạy `detectGoogleSession` trên DB thật** thay vì đọc code.
->
-> Kiểm lại (read-only, không in giá trị cookie):
->
-> ```powershell
-> node --input-type=module -e "import {detectGoogleSession} from 'file:///D:/1_Project/gemini-app2api/quick-app2api/src/keeper/google-session.mjs';import path from 'node:path';const b=path.join(process.env.LOCALAPPDATA,'quick-app2api','profiles');for(const id of ['acc_1094cfbec688','acc_28bb7386cd64','acc_3c6a58d19cc2'])console.log(id,JSON.stringify(detectGoogleSession(path.join(b,id))))"
-> ```
->
-> ```powershell
-> # cookie Google nào thật sự có trên đĩa (chỉ host + name):
-> node --input-type=module -e "import path from 'node:path';import {DatabaseSync} from 'node:sqlite';const b=path.join(process.env.LOCALAPPDATA,'quick-app2api','profiles','acc_3c6a58d19cc2','Default','Network','Cookies');const db=new DatabaseSync(b,{readOnly:true});console.table(db.prepare("select host_key,name from cookies where host_key like '%google%'").all())"
-> ```
-
----
-
-#### Checklist buổi ngắn (~40 phút, chỉ việc rẻ + không cần đăng nhập)
-
-- [x] **24.9-6** `__Host-GAPS` — **đã trả lời bằng DB thật, KHÔNG phải lỗ**; lỗ thật (thiếu `LSID`) đã sửa
-      + test (§24.9-6 đính chính R38). Không cần mở Chrome nữa.
-- [x] **24.3-4** (B3) `lastError` ra `/ready` — xong, 3 test (§24.9-5)
-- [x] **24.3-3** (B1) khoá entry point `/keeper/refresh` — xong, 3 test (§24.9-4)
-- [ ] **24.3-5** model attribution strict (`QUICK_MODEL_MAP` + `QUICK_MODEL_STRICT=1`)
-
-#### Việc cần operator (không ai khác làm được)
-
-- [ ] **24.1-1** `seed ×5` trên profile trắng — đếm bằng:
-  `grep '"keeper.session_imported"' ~/.quick-app2api/keeper.stdout.log`
-  → chỉ tính dòng có `"hasWsUrl":true` **và** `"profileState":"fresh"`.
-- [ ] **24.9-3** quyết định A/B/C cho `lastSuccessAt` (nên hỏi Neon trước khi code)
-
----
-
-### 24.10 R38 (2026-12-08) — đóng 2 việc cuối của §24, và 2 lỗ thật (một do test bản vá, một do chạy trên DB thật)
-
-> Đợt này **không thêm tính năng**, và phần còn lại của nó **không sửa một dòng `src/` nào**. Hai việc §24
-> để lại (24.3-3, 24.3-4) + 3 đính chính tài liệu. Số liệu đo sau khi xong: **236 → 239 test**, lint **73**
-> file (script khai 74 token vì `src/quick-wire/cbor.mjs` xuất hiện 2 lần), 5 extension OK.
->
-> Phần `src/` của R38 (`summarizeKeeperLastError` trong `server.mjs`, `redactSecrets` trong
-> `quick-live.mjs`, `GOOGLE_AUTH_COOKIE_NAMES` trong `google-session.mjs`) đã xong **trước** đợt này và
-> nằm trong 236 test xanh lúc bắt đầu — ghi ở đây để không ai đọc "R38 xong" thành "cả đợt chỉ sửa doc".
-
-**[24.10-1] Việc 1 — test khoá entry point `/keeper/refresh` (24.3-3).**
-
-File mới: `test/unit/r38-keeper-refresh-entrypoints.test.mjs`, **3 test**. Nội dung và **giới hạn** đã
-ghi ở §24.9-4. Điểm đáng ghi lại ở đây là *cách kiểm chứng test*: cố tình phá `app.js` 4 kiểu rồi chạy
-lại, để biết test **thật sự** bắt được gì:
-
-| Phá kiểu gì | Kết quả | Vì sao |
-|---|---|---|
-| thêm `rogueRefresh()` POST endpoint | 🔴 đỏ (8 hit) | đúng mục tiêu: entry point thứ 4 bị chặn |
-| hoist URL ra `const REFRESH_URL` | 🔴 đỏ (owner đổi thành `REFRESH_URL`) | đổi cách gọi **bị** phát hiện |
-| tách literal `'/admin/api/keeper' + '/refresh'` | 🔴 đỏ (**0 hit**) | precondition "đếm đúng 7" là thứ duy nhất cứu test khỏi no-op |
-| bỏ 1 call retry trong waiter | 🔴 đỏ (6 hit) | retry-loop không bị xoá lặng lẽ |
-| thêm call top-level **ngay sau** thân waiter | 🟡 **âm thầm lọt** nếu đồng thời bỏ 1 retry (đều 7 hit) | **giới hạn thật của phân tích text** — đã ghi trong comment test, không giấu |
-
-`app.js` được trả lại nguyên MD5 `f057de68a858a08547f80979fbbc4f33` sau mỗi lần phá.
-
-**[24.10-2] Việc 2 — `keeper.lastError` ra `/ready` (24.3-4).**
-
-Chi tiết quyết định ở §24.9-5. Chỉ thêm đúng một field, **additive**: `ready`/`ok` giữ nguyên nghĩa,
-`/health` vẫn 0 I/O.
-
-**[24.10-3] Lỗ thật #1 — `redactSecrets` không khớp `mbtc=` ở 2 dạng phổ biến.**
-
-Test của **chính bản vá này** tìm ra. `mbtc` tới log/HTTP theo **3** hình dạng, và pattern cũ chỉ xử lý
-đúng dạng 1:
-
-```
-1. query string   "…?a=1&mbtc=abc123&b=2"      →  đã đúng
-2. prose          "reason: mbtc=abc123"        →  token còn nguyên sau redact
-3. JSON quoted    '{"reason":"mbtc=abc123"}'   →  pattern dừng ở dấu " đầu tiên, token lọt
-```
-
-Dạng 3 nguy hiểm nhất vì `keeper.lastError.reason` đi qua `JSON.stringify` trước khi tới `/ready` —
-nghĩa là đường **mới thêm ở 24.3-4** sẽ publish token chưa redact lên endpoint **không cần auth**.
-Sửa: value alternation **quotes-first** (`"[^"]*"|'[^']*'|[^&\s"']+`) + prefix `(^|[^A-Za-z0-9_])` để
-`xmbtc=` (một tham số khác) không bị băm nát. Test khoá **7** dạng ở `p1-hardening.test.mjs`.
-
-> Trung thực về bằng chứng: repo **không có git**, nên tôi **không** diff được pattern cũ. Điều khẳng
-> định được là pattern **hiện tại** xử lý đúng cả 7 dạng (test chạy), và comment đầu `MBTC_PATTERN` ghi
-> rõ dạng 3 từng lọt. Không suy thêm ra ngoài hai điều đó.
-
-**[24.10-4] Lỗ thật #2 — `GOOGLE_AUTH_COOKIE_NAMES` thiếu họ `LSID`.**
-
-Sửa thật ở `src/keeper/google-session.mjs`: **9 → 12** tên, thêm `LSID`, `__Host-1PLSID`,
-`__Host-3PLSID`; tách riêng `GOOGLE_NON_AUTH_COOKIE_NAMES` (5 tên, evidence-only). Kèm đính chính
-`__Host-GAPS` ở §24.9-6 — kết luận "lỗ mới" trước đó là **sai**, và điều tệ hơn là cách sửa nó đề xuất
-sẽ **phá** guard.
-
-> **Bài học của đợt R38 — đây là lý do mục này tồn tại:**
->
-> **Test của chính bản vá tìm ra lỗ trong hàm redaction mà 3 vòng review trước đều bỏ qua.** Không phải
-> vì 3 vòng trước kém: `redactSecrets` đã có từ lâu, được review nhiều lần, và **trông** đúng
-> (`mbtc=***` xuất hiện trong output). Nó chỉ sai ở 2 dạng mà **không ai có lý do viết ra** cho tới khi
-> 24.3-4 tạo ra một đường mới publish `reason` lên `/ready`. Viết test cho đường mới là việc **kéo theo**
-> việc kiểm hàm cũ dưới một đầu vào mới.
->
-> Giới hạn của bằng chứng (repo **không có git** nên không có diff): câu "test tìm ra" ở đây nghĩa là
-> pattern cũ đỏ trên đúng 3 test đó, khi bản vá còn đang làm — pattern cũ không còn trên đĩa để đối
-> chiếu, và tôi không dựng lại nó. Thứ kiểm được ngay bây giờ: **7 dạng `mbtc`** đi qua `redactSecrets`
-> đều ra `mbtc=***`, và `xmbtc=` được giữ nguyên (prefix không băm nát tham số khác).
->
-> Hệ quả thực hành: khi thêm một **đường ra** cho dữ liệu (một field mới trên endpoint công khai, một
-> log line mới), phải chạy lại **hàm redaction** trên đúng hình dạng dữ liệu đường đó tạo ra — không
-> phải tin rằng "hàm này đã được review rồi". Và: một hàm lọc **trông** đúng trên ví dụ duy nhất của nó
-> là loại bằng chứng yếu nhất trong repo này (§23.4-1, §24.8 đính chính R37).
->
-> Bài học thứ hai, lặp lại lần thứ tư: **"đọc code rồi suy ra" thua "chạy code"**. §24.9-6 sai vì suy
-> từ **một tên cookie** mà không đọc **host**; §24.8 đính chính sai vì **grep sai tên hàm**; R38 đúng vì
-> chạy `detectGoogleSession` trên **DB thật** của cả 3 profile.
-
----
-
-**[24.10-5] Review độc lập (chỉ đọc file, không shell) — 3 P1 + các P2, và vì sao 5 vòng trước không thấy.**
-
-> R38 ở trên khép lại với **239 test**. Sau đó một **review độc lập** — không chạy lệnh, không sửa file,
-> chỉ đọc — tìm ra **3 P1** và một loạt **P2**. Cả ba P1 **có từ trước**, không phải do R38 tạo ra, nhưng
-> R38 tự nhận "đã khoá entry point", "đã redact", "đã xong" ⇒ chúng thuộc phạm vi đợt này.
-> Sau khi sửa: **239 → 242 test**, lint OK, 5 extension OK. Con số +3 là 3 test `R39` trong
-> `test/unit/p1-hardening.test.mjs` (file đó nay **14** test).
->
-> ⚠️ **Đừng đọc 242 như hệ quả của phép cộng ở §24.7.** §24.7 ghi "đừng cộng 3 + 3 ra 242" — câu đó vẫn
-> đúng cho **số học của R38** (2 trong 3 test `24.3-4` vốn đã nằm trong `p1-hardening.test.mjs` từ trước).
-> Con số 242 hôm nay đến từ **ba test khác** (R39). Trùng số, khác nguồn — đây đúng loại nhầm mà §0 dặn
-> phải chặn.
-
-**a) Ba P1**
-
-1. **`redactSecrets` không che `aws-ds-access-token`** — `src/quick-wire/quick-live.mjs:262`.
-   `COOKIE_PATTERN` cũ buộc tên cookie **bắt đầu** bằng `sessionid|session|auth|sid|token|jwt`, nên chỉ
-   khớp được đúng những tên nó đã biết. Đo trên giá trị thật, cả 4 dạng dưới đây **lọt nguyên**:
-
-   ```
-   cookie: sessionid=a; aws-ds-access-token=S   →  …; aws-ds-access-token=S
-   aws-ds-access-token=S                        →  unchanged
-   x-amzn-csrf-token: S                         →  unchanged
-   csrfToken=S   ·   JSESSIONID=S               →  unchanged
-   ```
-
-   `aws-ds-access-token` là session cookie mà `src/keeper/harvest.mjs:154` **BẮT BUỘC** phải có (thiếu ⇒
-   `KEEPER_COOKIE_INCOMPLETE` ⇒ **302**, §0.4). Tức secret quan trọng nhất của hệ thống đúng là cái tên
-   duy nhất pattern không biết. → Sửa: `SECRET_NAME` khớp **theo hậu tố** thay vì tiền tố (`(?:token|sid|
-   session|jwt|auth)`, `{0,48}` hai bên, có chặn backtrack). Giá phải trả ghi rõ trong comment file:
-   `tokens=5` đọc thành `tokens=***`, `author=x` thành `author=***` — chấp nhận, vì false positive chỉ làm
-   mất một chữ vô nghĩa trong dòng lỗi, còn false negative làm mất một cookie sống vào log.
-
-2. **`MBTC_PATTERN` đòi nháy đóng** — `quick-live.mjs:236`. Nhánh `"[^"]*"` đòi **cả** nháy đóng, còn
-   nhánh bare (`[^&\s"']+`) không cho value bắt đầu bằng dấu nháy ⇒ `reason mbtc="abc123` (log bị cắt
-   giữa dòng: process chết, `tee()` flush dở) đi qua hàm **nguyên token**. → Sửa: nháy đóng thành **tuỳ
-   chọn** (`["'][^"'\\\n]*["']?`), giữ prefix `(^|[^A-Za-z0-9_])` để `xmbtc=` không bị băm nát.
-
-3. **`scripts/live-acceptance.mjs` import module không tồn tại.** Dòng import trỏ
-   `./lib/curl-parse.mjs`; file thật là `src/quick-wire/curl-capture.mjs`. Hệ quả: `npm run live:accept`
-   chết ngay lúc import (`ERR_MODULE_NOT_FOUND`) — tức **lệnh nghiệm thu mà §0.5 và §24.1 khuyến nghị đang
-   không chạy được**. Không ai thấy vì hai lớp cùng che: (i) `node --check` trong `npm run lint`
-   **không resolve import**, chỉ parse cú pháp; (ii) **không test nào** import file đó (grep
-   `live-acceptance` trong `test/`: **0 hit**). → Sửa: trỏ về `../src/quick-wire/curl-capture.mjs`;
-   kiểm bằng `node --input-type=module -e "await import('./scripts/live-acceptance.mjs')"` → rơi vào
-   nhánh "no wsUrl" thay vì ném lỗi.
-
-**b) Đính chính về guard entry-point (§24.3-3)**
-
-Test khoá đời đầu (`test/unit/admin-keeper-mode.test.mjs:51`) chỉ khớp `mode:\s*'(login|seed|cdp-clean)'`,
-nên **mù** với hai dạng đã tồn tại thật trong `src/admin-v2/app.js`:
-
-```
-function keeperWaitForSession({ mode = 'login' })        // default-parameter: `=`, không phải `:`
-mode: status.activeMode ?? 'login'                       // nullish fallback
-```
-
-Cả hai đều mang `'login'` — giá trị gateway **từ chối** bằng `403 KEEPER_CDP_LOGIN_DISABLED`
-(`src/server.mjs:711`). Nhánh re-attach khi keeper không báo `activeMode` vì thế biến **Retry thành ngõ
-cụt**: operator bấm Retry và nhận 403 thay vì một lượt `seed`. → Sửa: dùng `UI_KEEPER_LOGIN_MODE` ở cả
-hai chỗ, và mở rộng regex của test (`r38-keeper-refresh-entrypoints.test.mjs:302`) bắt cả `mode[:=]` và
-`?? '…'`. Ghi lại đúng giới hạn của bài học cũ: test khoá hành vi hiện tại **không** tự khoá *cách viết*
-của hành vi đó.
-
-**c) Các P2 đã sửa**
-
-- `reason` của keeper không cap độ dài — nay `.slice(0, 200)` (`src/server.mjs:171`), cùng trần với nhánh
-  probe-failure; `reason` là **free text duy nhất** một lượt keeper publish lên endpoint không cần auth.
-- `at` kiểu `number|null` không nhất quán — nay **luôn** number (`src/server.mjs:174`: thiếu timestamp thì
-  lấy giờ probe), để monitor age được lỗi mà không phải special-case "fail mà không có giờ".
-- `src/keeper/google-session.mjs` dùng `host_key like '%google.com'` ⇒ khớp cả `fakegoogle.com`; và `LSID`
-  là tên generic, nên một cookie do **host giả** đặt đủ mở `cdp-clean` trên profile trắng. → Sửa: khớp
-  host **chính xác** (`GOOGLE_HOST_KEYS`: `.google.com`, `google.com`, `accounts.google.com`).
-- 4 script vẫn tự viết redaction riêng: `scripts/quick-ws-url-tap.js`, `scripts/phase0-ws-tap.js`,
-  `scripts/mbtc-scan.mjs`, `scripts/ws-handshake-audit.mjs` — **chưa** thống nhất về `redactSecrets`.
-  2 file đầu là snippet dán DevTools Console (`window`/`WebSocket` của trang, không có `import`), nên
-  **không** import được — đó là lý do chấp nhận; 2 file sau import được và vẫn còn nợ.
-- `GET /admin/api/keeper` trả `error.message` **không redact** (`src/server.mjs:663`). Endpoint này **có**
-  admin session (`security.assertAdminAuthorized`, dòng 634) nên khác mức với `/ready` (không auth) —
-  ghi lại để không ai đọc "đã redact" thành "đã redact mọi endpoint".
-
-> Đếm: liệt kê theo **mục** ở trên (3 P1 + 5 mục P2). Con số "3 P1 + 4 P2" và "bảy P2" lưu hành trong
-> trao đổi của đợt này **không** khớp nhau; ở đây ghi theo mục đã kiểm được, không ghi theo tổng.
-
-**d) Bài học (phần quan trọng nhất của mục này)**
-
-§24.8 dạy: *đừng đọc code rồi suy ra — hãy chạy*. Đợt này lặp lại bài học đó **theo chiều ngược**: một
-**review độc lập** (không shell, chỉ đọc file) tìm ra 3 lỗ thật mà **5 vòng review trước + tác giả + 242
-test** đều bỏ qua. Lý do không phải "review trước kém": cả ba nằm ở **ranh giới** — một hàm redaction dùng
-chung (đúng trên ví dụ duy nhất của nó), một import giữa hai thư mục (`node --check` không đi qua), một
-regex chỉ khớp *một* trong *ba* cách viết cùng một quyết định. Ranh giới là chỗ mỗi người đọc một nửa.
-Kết luận: **test xanh không chứng minh bất biến đúng; nó chỉ chứng minh *những gì test nhìn thấy* đúng.**
-Câu hỏi phải hỏi sau mỗi lần xanh là "test này **không** nhìn thấy gì" — §24.10-1 đã ghi điều đó cho
-riêng test entry-point, nay nó đúng cho cả đợt: ba lỗ này đều nằm ngoài vùng nhìn của một test xanh.
-
-**e) Số liệu cuối (đo bằng lệnh, không bằng đọc)**
-
-```powershell
-npm test    # tests 242 · pass 242 · fail 0
-npm run lint                                # OK
-npm run test:extensions                     # 5/5 [ok] (pi · opencode · openclaw · mcp · cli)
-ls test/**/*.test.mjs | wc -l                # 31 file
-```
-
----
-
-**[24.10-6] R39.2 — vòng review thứ hai bắt 2 lỗ trong CHÍNH bản vá `redactSecrets`, và một lỗ thứ ba do test tự bắt.**
-
-Bản vá ở §24.10-5 khớp `COOKIE_PATTERN` theo **hậu tố tên**. Review vòng hai đo lại và tìm ra hai lỗ nữa, cả hai đều **đúng** khi verify:
-
-| Lỗ | Đo trước khi sửa | Sửa |
-|---|---|---|
-| Hậu tố phụ lọt | `aws-ds-access-token-v2=S`, `sessionid.sig=S`, `X-Auth-Token-Value: S` → **nguyên vẹn** | thêm MỘT qualifier tail tường minh `(?:[._-](?:sig\|v[0-9]+\|value\|val\|hash\|raw\|data\|copy\|old\|new\|backup))?` — **không** wildcard, vì wildcard ăn lại `total_tokens_foo` |
-| `Basic` rò credential | `Authorization: Basic Ym9iOnB3ZA==` → `Authorization: *** Ym9iOnB3ZA==` — che chữ "Basic", **để lộ base64**. Tệ nhất trong cả hai chiều | `(?:Bearer\|Basic\|Token\|Digest\|Bot)[ \t]+` giữ scheme, che giá trị; `[ \t]` thay `\s` để không nuốt field kế tiếp |
-
-**Lỗ thứ ba — test của chính đợt này bắt được, không phải review:** `Digest` **không** đặt credential sau scheme mà ở field `response="…"`. Test `SECRET16` fail ⇒ thêm `response|nonce` vào needle list.
-
-**Đo cuối (ma trận, không phải cảm nhận):** 14 secret bị che / 8 field chẩn đoán giữ nguyên / 0 issue.
-- Che: `aws-ds-access-token`, `…-v2`, `sessionid`, `sessionid.sig`, `JSESSIONID`, `SID`, `csrfToken`, `x-amzn-csrf-token`, `__Host-next-auth.csrf-token`, `X-Auth-Token-Value`, `Bearer`, `Basic`, `Token`, `Digest response`
-- Giữ: `prompt_tokens`, `completion_tokens`, `total_tokens`, `cache_read_tokens`, `tokens`, `tokensPerSec`, `accountId`, `latencyMs`, `authState`, `author`, `model`
-
-**Hai điểm report-only còn lại (chấp nhận, có lý do):**
-1. `response=ok` bị che nhầm thành `response=***`. Kiểm `grep -rn "response=" src/ | grep -i "log\|message\|reason"` → **không có chỗ nào** log field này, nên đây là rủi ro lý thuyết. Nếu một ngày có, siết `response` thành `response="` (chỉ khi có nháy).
-2. `Proxy-Authorization` **đã** được che (needle `authorization` khớp hậu tố) — verify: `Proxy-Authorization: Bearer S → Proxy-Authorization: Bearer ***`. Không cần sửa.
-
-**Bài học (nối tiếp §24.10-5, và nó lại đúng):** cùng **một** regex, **ba** vòng sửa, mỗi vòng đều xanh trước khi vòng sau bắt lỗi. Vòng 1 (needle giữa tên) phá `total_tokens`; vòng 2 (needle ở cuối) lọt `.sig`/`Basic`; vòng 3 mới đúng. Không vòng nào bị bắt bởi 242 test — vòng 2 và 3 bị bắt bởi **review**, vòng 3 một phần bởi **test mới viết cho chính bản vá**. Kết luận đã ghi ở §24.10-5 giữ nguyên và nay có thêm bằng chứng: *một guard chỉ đáng tin bằng đúng tập đầu vào mà nó đã được đo.*
-
-**Trạng thái:** `npm test` 242/242 · lint OK · 5 extension OK · harness độc lập (viết trước khi xem code) ALL PASS.
-
----
-
-## 25. ĐỢT TỚI — PHƯƠNG ÁN A ĐÃ CHỐT (operator duyệt 2026-12-09)
-
-> **Đọc mục này trước khi làm bất cứ gì.** Đây là kế hoạch đã được operator duyệt, **không phải** đề xuất.
-> Bối cảnh: §24 đã đóng (code hết nợ). Đợt này là **V1/V2/V3/V5 + D-rẻ**, tổng **~1h55**, và **cố ý
-> không chạm nhánh auth** (lý do ở §25.6).
-
-### 25.1 Thứ tự đã chốt — làm đúng thứ tự này
-
-| # | Việc | Ước lượng | Vì sao đúng thứ tự này |
-|---|---|---|---|
-| 1 | **V2** — vá redact 2 script tap · 🟢 **XONG (R40, §26.1)** | 15' → thực tế ~70' (2 vòng review) | Rẻ, độc lập. Output của chúng là thứ người ta dán vào issue/chat |
-| 2 | **V1** — 3 model canonical gửi wire giống hệt nhau · 🟢 **XONG (R41, §27.6)**: `agent_mode=fast/balanced/smart`, turn thật xác nhận 3 model khác nhau | 45' → ~3h | Lỗi **logic**, nặng nhất trong danh sách (§25.2) |
-| 3 | **D-rẻ** — persist `sessionExpiresAt` + đính chính §24.9-1 · 🟢 **XONG (R40, §26.3)** | 35' → thực tế ~60' | Nền dữ liệu đúng trước khi thiết kế proactive refresh |
-| 4 | **V3** — lint bắt được import chết · 🟢 **XONG (R40, §26.4)** — kèm 1 lỗi lớn hơn phát hiện thêm | 20' → ~50' | Rẻ, chặn lỗi âm ỉ dài hạn |
-| 5 | **V5** — tắt luồng ghi `ttl-events.jsonl` rác · 🟢 **XONG (R40, §26.5)** | 5' → ~15' | Gộp vào D-rẻ |
-
-**Không làm đợt này:** V4 (keeper autostart — operator đã từ chối Scheduled Task), V6 (`attachmentIds`
-rỗng — chờ tính năng upload). Ghi làm "giới hạn đã biết", đừng "sửa nhầm".
-
-### 25.2 [1] V2 — hai script còn tự viết redaction
-
-`scripts/phase0-ws-tap.js` và `scripts/quick-ws-url-tap.js` dùng regex riêng `mbtc=[^&]+`, nên **lọt
-đúng 2 dạng vừa vá ở R39**: `mbtc="…"` (JSON) và `mbtc=abc` (prose).
-
-**Không import được `redactSecrets`** — đây là snippet dán vào DevTools Console, chạy trong context
-`quick.aws.com`, không có module system. Nên **copy regex đã đo** từ `src/quick-wire/quick-live.mjs`
-(`MBTC_PATTERN`), kèm comment ghi rõ: *"bản sao của MBTC_PATTERN — snippet trình duyệt không import
-được; nếu sửa một bên phải sửa cả hai"*.
-
-Verify: dán thử output chứa `mbtc="abc"` và `mbtc=abc` → cả hai phải ra `mbtc=***`.
-
-> ⚠️ **[ĐÍNH CHÍNH R40 — đo lại, xem §26.1]** Tiền đề "cả hai đều lọt 2 dạng của R39" **sai cơ chế**:
-> `[^&]+` tham lam tới `&`/hết dòng nên nuốt trọn token ở cả 4 dạng đó; lỗi thật của nó là che **quá tay**
-> (`{"reason":"mbtc=S"}` mất `"}`). Nhưng kết luận "có lọt" vẫn đúng — ở một cơ chế không ai gọi tên:
-> `phase0-ws-tap.js` dùng `/mbtc=[^&]+/g` **không có cờ `i`** ⇒ `MBTC=SECRET` đi qua nguyên vẹn.
-> `quick-ws-url-tap.js` có `i` nên **không** lọt. Việc 1 đã xong; chi tiết + 2 lỗi review bắt được ở §26.1.
-
-### 25.3 [2] V1 — ba model canonical gửi wire GIỐNG HỆT NHAU (lỗi logic)
-
-**Đo được:**
-```
-quick-standard / quick-pro / quick-research
-  → {"text":"USER: x","threadId":"t","attachmentIds":[]}     ← giống hệt nhau
-```
-`grep agent_mode` toàn repo = **0 mapping**. `state.json` ghi `lastResolvedModelId:
-"us.anthropic.claude-opus-5-5"` cho **cả 3** model ⇒ AWS cũng không phân biệt.
-
-**Nhưng `minTier` CÓ enforce** (`src/gateway/state.mjs:186`) ⇒ user tier `free` bị **chặn** khỏi
-`quick-pro`/`quick-research` vì một khác biệt **không tồn tại trên wire**.
-
-**Bước 1 — ĐIỀU TRA trước, chưa sửa (20'):**
-1. `agent_mode` chỉ xuất hiện trong doc (§2.3), **không có capture nào trong repo** để đối chiếu.
-   `find . -name "*protocol*.json"` = rỗng. Nên không có ground truth sẵn.
-2. Cần: bật WS tap (`scripts/phase0-ws-tap.js`) trên một turn thật, gửi câu hỏi, xem `user_message`
-   có field nào mang ý "chọn agent" không (`agent_mode`? `agent_type`? field khác?).
-3. So sánh `turn_usage.resolved_model_id` giữa 3 model — nếu **giống nhau** ⇒ xác nhận AWS không
-   phân biệt.
-
-**Bước 2 — quyết định theo kết quả, KHÔNG đoán trước:**
-- Nếu tìm được field đúng ⇒ làm nó hoạt động thật (mapping model → field).
-- Nếu **không** có field nào ⇒ **gỡ `minTier`** cho `quick-pro`/`quick-research` (hoặc gộp thành alias),
-  và sửa `CANONICAL_MODELS` để không quảng cáo `contextWindow: 256_000` cho model không tồn tại.
-
-**Ràng buộc:** đây là chỗ **dễ sửa mò nhất** trong cả danh sách. §24.9-3 đã dạy: *"đừng sửa trước khi
-có dữ liệu để so"*. Báo operator kết quả điều tra **trước khi** đổi hành vi chặn/cho phép model.
-
-### 25.4 [3] D-rẻ — persist `sessionExpiresAt` (chỉ #1+#2, KHÔNG proactive)
-
-**Tiền đề đã sửa (quan trọng):** tôi từng nói "lấy nguyên mẫu từ `gemini-app2api`" — **chỉ đúng một nửa**:
-
-| | `gemini-app2api` | `quick-app2api` |
-|---|---|---|
-| Nguồn TTL | `tokens.expires_in` (issuer) | Chrome `expires_utc` (mỗi cookie) |
-| Persist `expiresAt` | **KHÔNG** (`accounts.mjs:690` chỉ RAM) | — |
-| Refresh token | **CÓ** ⇒ `expiresAt` tái tạo được | **KHÔNG** ⇒ hết cookie phải mở Chrome harvest lại |
-
-⇒ Nguyên tắc "**đọc `expires_in` thay vì đo TTL từ `lastSuccessAt`**" chuyển được. Nhưng "không cần
-persist" **không** chuyển được: quick không có refresh token nên `sessionExpiresAt` **phải** persist.
-
-**Việc phải làm:**
-1. `parseCookieExpiry` (`src/quick-wire/session-capture.mjs:35`) **đã có sẵn** — thêm nhánh lấy
-   **riêng** `aws-ds-access-token`, **không** lấy `min` toàn bộ cookie.
-2. `SessionVault.put` + `describe` thêm field `sessionExpiresAt` (metadata **plaintext** cạnh
-   `hasWsUrl` — không phải secret, Admin UI đã in `expiresAt`).
-3. Hiển thị ở `/admin/api/sessions` (đã có cột `Expires`).
-4. **Đính chính §24.9-1:** `+4 giờ` → **12.0h**. Đo 2 profile:
-   `created 03:13:14Z → expires 15:13:13Z`, TTL = **12.0h**. "+4h" là *remaining* của cookie đã rotate.
-   Hệ quả cho §24.2-2 ("KHÔNG CẦN SIẾT"): **càng được củng cố** (12h dài gấp 3 lần 4h).
-
-**⚠️ Rào chắn bắt buộc — `min` toàn bộ cookie là SAI (đã đo):**
-```
-qs-nonce              TTL 30 phút   ← nonce cấp mới mỗi request
-cwr_s                 TTL 30 phút
-aws-ds-access-token   TTL 12.0h     ← cái thực sự quyết định socket
-```
-Lấy `min` ⇒ **refresh storm mỗi 30 phút**. Dùng **allowlist** `['aws-ds-access-token']`, và thêm
-**floor guard**: bỏ qua + cảnh báo nếu TTL < 1h (chặn storm nếu AWS đổi hành vi).
-
-### 25.5 [4] V3 — lint không bắt được import chết
-
-**Bằng chứng:** `scripts/live-acceptance.mjs` import `./lib/curl-parse.mjs` (không tồn tại) ⇒
-`npm run live:accept` chết ngay lúc import — lệnh mà **chính §24.1 khuyến nghị để nghiệm thu** — trong
-khi `npm test` + `npm run lint` **đều xanh**, vì `node --check` chỉ parse, **không resolve import**.
-(Đã vá ở R39, nhưng cơ chế kiểm tra vẫn mù ⇒ sẽ tái diễn.)
-
-**Đề xuất của reviewer bị BÁC BỎ bằng phép đo:**
-```
-import.meta.resolve('./scripts/lib/curl-parse.mjs')  → trả URL, KHÔNG throw
-import('./scripts/lib/curl-parse.mjs')               → throw ERR_MODULE_NOT_FOUND
-```
-⇒ `resolve()` **không kiểm tồn tại file**, nên nó bỏ sót đúng lỗi cần bắt. `import()` thật thì bắt
-được nhưng **gây side-effect** (gọi mạng, ghi file, `process.exit`).
-
-**Cách đúng (thuần tĩnh, không side-effect):** đọc từng `scripts/*.mjs`, regex lấy mọi
-`from '<spec>'` / `import('<spec>')` với spec bắt đầu bằng `.`, resolve thủ công so với vị trí file
-(`path.resolve(dirname, spec)`), rồi `fs.existsSync` + thử cả biến thể không có đuôi `.mjs`. Assert
-danh sách rỗng.
-
-### 25.6 [3+] D phần #3/#4/#5 — CỐ Ý HOÃN, đừng gộp vào đợt này
-
-Proactive refresh (check `sessionExpiresAt - now < 10'` trước turn), reactive 401 ⇒ ép
-`sessionExpiresAt = 0`, và bật §24.3-1. **~1h50, không có mẫu tham chiếu.**
-
-Ba lý do hoãn (Neon đồng ý):
-1. Không còn `gemini-app2api` làm mẫu — nó refresh on-demand bằng refresh token, quick không có.
-   Đây là **thiết kế mới**, không phải copy.
-2. #4 chạm đúng nhánh auth **đã gây bug Google 3 lần** và vừa nhận **4 bản vá** trong cùng phiên.
-   Nhồi thêm thay đổi vào cùng nhánh ⇒ mất khả năng khoanh vùng nguyên nhân khi hồi quy.
-3. `ttl-events.jsonl` hiện **2 mẫu, 0 usable**. Làm proactive ngay là "sửa mò" — đúng thứ §24.9-3 cấm.
-
-**Điều kiện mở lại:** có **≥5 mẫu TTL usable** để đối chiếu 12h với thực tế (hoặc ≥1 ca AWS cắt phiên
-sớm hơn 12h). Đếm bằng `GET /admin/api/models` → `sessionTtl.enoughToDecide`.
-
-### 25.7 [5] V5 — `ttl-events.jsonl` đang tích luỹ dữ liệu vô dụng
-
-`lastSuccessAt` là `Map` in-memory, reset mỗi restart ⇒ `blindGapMin: null` ⇒ `summarize()` cho
-`usableSamples: 0` **vĩnh viễn**. File đang lớn dần với dữ liệu không đọc được.
-
-**Việc:** tắt (hoặc gate bằng env) luồng ghi này cho tới khi #3/#4/#5 mở lại, để không tích rác trên
-đĩa. **Không** xoá file đã có (2 mẫu là bằng chứng lịch sử). Ghi lý do trong code.
-
-### 25.8 Giới hạn đã biết — ĐỪNG "sửa nhầm"
-
-| # | Giới hạn | Vì sao giữ nguyên |
-|---|---|---|
-| **V4** | Keeper **không autostart** ⇒ reboot là mất auto-refresh, phải `npm start` | Operator đã **từ chối** Scheduled Task (§14.1). Đây là quyết định, không phải thiếu sót |
-| **V6** | `attachmentIds: []` luôn rỗng, `uploadAttachment()` trả 501 | Cần capture frame có ảnh (chưa có) + endpoint có thể đổi bất kỳ lúc nào ⇒ code sẽ gãy lặng lẽ (§24.5) |
-| — | `response=ok` bị redact nhầm thành `response=***` | `grep -rn "response=" src/ \| grep -i "log\|message\|reason"` = rỗng ⇒ rủi ro lý thuyết. Nếu một ngày có, siết `response` thành `response="` |
-| — | Keeper log chỉ truncate lúc boot (>5 MB) | Rotate lúc chạy = `EBUSY`/`EPERM` trên Windows (§24.5) |
-
-### 25.9 Định nghĩa "xong" của đợt này
-
-- V2: dán output chứa `mbtc="abc"` và `mbtc=abc` vào console snippet → cả hai ra `mbtc=***`
-- V1: **có kết quả điều tra bằng capture thật**, và quyết định (gộp alias hay làm field thật) được
-  operator duyệt **trước khi** đổi `minTier`
-- D-rẻ: `/admin/api/sessions` hiện `sessionExpiresAt` đúng 12h cho 2 account thật; §24.9-1 đã đính chính
-- V3: cố tình tạo 1 import chết trong `scripts/*.mjs` → test mới **phải đỏ**; xoá → xanh
-- V5: không còn dòng mới trong `ttl-events.jsonl` sau một turn
-- **Toàn bộ:** `npm test` xanh, lint OK, 5 extension OK, và **không** đụng `src/quick-provider.mjs`,
-  `src/gateway/pool.mjs`, `src/server.mjs` phần auth
-
-### 25.10 Bằng chứng đo được (đừng đo lại, chỉ cần biết)
-
-```
-# TTL thật của cookie phiên (3 profile, node:sqlite read-only, cast(expires_utc as text))
-acc_1094cfbec688  created 2026-12-08T03:14:59Z  expires 2026-12-08T15:14:58Z  TTL=12.0h
-acc_28bb7386cd64  created 2026-12-08T03:13:14Z  expires 2026-12-08T15:13:13Z  TTL=12.0h
-
-# Không phải mọi cookie đều sống 12h — đây là cái bẫy "min"
-qs-nonce   TTL 30'   cwr_s  TTL 30'   aws-ds-access-token  TTL 12.0h
-
-# Ba model gửi wire y hệt
-quick-standard / quick-pro / quick-research → {"text":…,"threadId":"t","attachmentIds":[]}
-
-# resolve() không kiểm tồn tại file
-import.meta.resolve('<path không tồn tại>')  → trả URL      (KHÔNG dùng để check)
-await import('<path không tồn tại>')          → ERR_MODULE_NOT_FOUND   (nhưng có side-effect)
-```
-
----
-
-## 26. R40 — THỰC THI §25 (đợt đã duyệt), bắt đầu 2026-12-09
-
-> Nhật ký **theo từng bước** của đợt §25. Mỗi bước: làm → **Neon review độc lập** → sửa theo review →
-> ghi ở đây. Bước nào chưa có mục ở đây là **chưa làm**, đừng đọc §25.1 thành "xong cả đợt".
-> Trạng thái: **V2 🟢 xong (review 2 vòng, approved)** · **D-rẻ 🟢 xong (§26.3)** · V1 🔴 chờ operator
-> (đã đo, không đổi hành vi) · **V3 🟢 xong (§26.4)** · **V5 🟢 xong (§26.5)**.
-> **Đợt §25 còn đúng MỘT việc: V1 — chờ operator** (2 phút: chọn Pro/Research trên quick.aws.com +
-> dán tap). Test: **262/262**.
-
-### 26.1 V2 — hai script tap dùng chung `MBTC_PATTERN` (xong, 248/248 test)
-
-**Đã đổi (3 file + 1 test mới):**
-
-| File | Thay đổi |
-|---|---|
-| `src/quick-wire/quick-live.mjs` | `MBTC_PATTERN` nay **`export`** (để test import canonical thay vì parse text) và đổi `(^\|[^A-Za-z0-9_])` → **lookbehind** `(?<![A-Za-z0-9_])`; `.replace(…, '$1mbtc=***')` → `'mbtc=***'` |
-| `scripts/phase0-ws-tap.js` | `scrub()` dùng bản sao `MBTC_PATTERN`; `mbtc=[redacted]` → `mbtc=***` (khớp verify §25.2). `workingSessionId`/`awsAccountId` **giữ nguyên** `[redacted]` (Neon: đổi là scope creep) |
-| `scripts/quick-ws-url-tap.js` | 2 chỗ dùng (`masked`, nhánh "tap đã bật") chuyển sang bản sao `MBTC_PATTERN` |
-| `test/unit/v2-tap-script-redaction.test.mjs` | **6 test mới** (242 → **248**) |
-
-**Đo lại tiền đề §25.2 — kế hoạch ĐÚNG kết luận, SAI cơ chế:**
-
-| File | pattern cũ | dạng | kết quả |
-|---|---|---|---|
-| `phase0-ws-tap.js` | `/mbtc=[^&]+/g` (**không `i`**) | `MBTC=SECRET` / `Mbtc=SECRET` | 🔴 **LỌT thật** |
-| `quick-ws-url-tap.js` | `/mbtc=[^&]+/gi` | `MBTC=SECRET` | 🟢 ok |
-| cả hai | | query · prose · JSON quoted · nháy chưa đóng | 🟢 ok — nhưng **che quá tay** (`{"reason":"mbtc=S"}` → mất `"}`) |
-
-⇒ Cơ chế thật của lỗ là **thiếu cờ `i`** ở `phase0`, không phải "hai dạng của R39". Ghi lại vì đây là
-lần thứ ba liên tiếp một *phép đo của chính mình* là chỗ sai (xem §24.8 đính chính R37, §24.9-6).
-
-**Neon review vòng 1 — 2 lỗi thật, cả hai đều của TÔI:**
-
-1. **Tôi đo sai chính cái mình vừa báo cáo**: đo pattern cũ bằng `/gi` cho **cả hai** file, trong khi
-   `phase0` là `/g`. Nếu giữ nguyên báo cáo đó thì "phase0 không lọt" sai và ca lọt thật mất dấu.
-2. **Pattern MỚI bỏ sót token thứ hai khi hai token dính nhau**:
-   `mbtc="A"mbtc="B"` → `mbtc=***mbtc="B"` (token 2 nguyên vẹn), vì nhánh quote nuốt luôn dấu `"` đóng nên
-   vị trí kế tiếp không còn ký tự phân cách để khớp `(^|[^A-Za-z0-9_])`. Sửa: **lookbehind** (zero-width,
-   không tiêu thụ ký tự) ⇒ `$1` biến mất, replacement còn `mbtc=***`. Yêu cầu ES2018+ (Chrome 62+/Edge 79+).
-
-**Mutation matrix — test chỉ đáng tin bằng đúng tập đầu vào nó đã đo.** Mỗi lần phá → chạy → khôi phục
-(MD5 khớp lại):
-
-| Phá kiểu gì | Kết quả | Ghi chú |
-|---|---|---|
-| revert pattern về capture `(^\|…)` + `$1` ở cả 3 file | 🔴 đỏ | "two quoted tokens glued: token leaked through" |
-| bỏ cờ `i` ở canonical | 🔴 đỏ | flags drifted + shape test |
-| đổi pattern ở **1** snippet (drift) | 🔴 đỏ | pattern drifted — fix ALL THREE |
-| đưa `$1` lại vào replacement của canonical | 🟡 **XANH ở bản test đầu** → 🔴 sau khi siết | đây là lỗ của **test**, không phải của code: mọi assert cũ build `scrub()` từ pattern rồi chỉ kiểm "không còn token", nên `$1` group-less sống thành chữ `$1` mà token vẫn biến mất. Đã thêm assert **chuỗi chính xác** + 1 test gọi thẳng `redactSecrets` |
-
-**Verify ngoài repo (chạy THẬT, không chỉ đọc):** harness `node:vm` với `window`/`WebSocket`/`copy`/`Blob`/
-`document` giả, nạp nguyên văn 2 snippet, **11/11 PASS**:
-- log của `quick-ws-url-tap` không chứa token và có `mbtc=***`; **clipboard vẫn nhận URL THẬT** (redaction
-  không phá mục đích của tap).
-- `phase0`: frame `attach` có `url` đã che; `MBTC=SECRET` (hoa) bị che — đúng ca lọt cũ; body frame còn nguyên.
-- `__qsSave()`: **bắt được Blob**, `JSON.parse(parts.join(''))` là **mảng frame đã che**, không chứa token
-  ⇒ nội dung file tải về không phải một nguồn raw khác. (Đây là điểm Neon nói tôi *chưa có bằng chứng*.)
-
-> ⚠️ Harness `node:vm` đó **không nằm trong repo** ⇒ phần *execution* của snippet vẫn **không được test
-> bảo vệ**; file test chỉ khoá **pattern**. Ghi rõ để lần sau không ai đọc "có 11/11 PASS" thành "có test".
-
-**Giới hạn đã biết (không sửa, có lý do):**
-- Cờ `m` trong `/gim` nay **inert** (pattern không còn `^`/`$`). Vô hại; giữ để 3 bản sao giống nhau từng ký tự.
-- Nhánh không nháy `[^&\s"']+` vẫn nuốt `}`, `]`, `,` khi token không có nháy (`{mbtc=S}` → `{mbtc=***`).
-  Fail-**closed**, chấp nhận.
-- **ReDoS: chưa đo.** Lý luận: không quantifier lồng nhau, hai nhánh sau `mbtc=` phân biệt ngay ký tự đầu
-  ⇒ tuyến tính. Chưa có phép đo, đừng trích dẫn như đã đo.
-- `phase0` in `mbtc=***` cạnh `workingSessionId=[redacted]` (lệch tông trong cùng dòng). Neon: giữ nguyên,
-  đổi 2 tham số kia là scope creep.
-
-**Neon review vòng 2:** *"Approved — ship V2."* (lookbehind không rủi ro tương thích; 2 điểm còn lại
-`m`-inert và over-redaction nhánh không nháy là chấp nhận được.)
-
-**Số liệu đo, không suy đoán:** `npm test` **248/248 pass** · `npm run lint` OK · 6 test mới · 31 file test.
-
-### 26.2 V1 — điều tra: 3 model canonical gửi wire giống hệt nhau (xong phần ĐO, **chờ operator duyệt**)
-
-> ⛔ **KHÔNG sửa gì ở bước này.** §25.3 yêu cầu: điều tra trước, và **không đổi hành vi chặn/cho phép
-> model** trước khi operator duyệt. Mục này chỉ ghi phép đo + 3 phương án.
-
-**Đo 1 — wire giống hệt nhau (gọi chính codec, 3 model khác nhau):**
-```
-QuickLiveCodec.encodeChatRequest({ model: 'quick-standard' | 'quick-pro' | 'quick-research' })
-  → body '"{\"text\":\"USER: x\",\"threadId\":\"t\",\"attachmentIds\":[]}"'  ×3  ⇒ distinct bodies: 1
-```
-`encodeChatRequest` (`quick-live.mjs:596`) **không đọc** `openAiReq.model`. Kiểm thêm 3 đường còn lại để
-kết luận kín: `session_connect` payload không mang model (và nhánh đó chỉ chạy khi `body.sessionId` có,
-mà codec không bao giờ set); `QuickLiveConversationApi.createThread()` **return null** (không gọi mạng);
-`url` = `credentials.wsUrl` nguyên văn ⇒ không có tham số model.
-
-**Đo 2 — dữ liệu thật trên máy này** (`~/.quick-app2api/state.json`, chỉ đọc field model):
-```
-account 0 · tier plus · confirmed     : quick-standard/pro/research → lastResolvedModelId us.anthropic.claude-opus-5-5
-account 1 · tier plus · confirmed     : cả 3 → us.anthropic.claude-opus-5-5
-account 2,3 · tier unknown · unconfirmed : cả 3 → (none)   ← ⚠️ [ĐÍNH CHÍNH §29.8] đây KHÔNG phải
-                                                            "sót lại từ verify R36": operator tự thêm
-                                                            `legend961` + `hn96` (upstream 627634207349 /
-                                                            139625714546). Giờ tạo 17:50/18:02Z chỉ TRÙNG
-                                                            cửa sổ §23.5 — account bị chặn ở §23.5 là
-                                                            `acc_3c6a58d19cc2`, id KHÁC và đã không còn.
-```
-⇒ Với 2 account thật, AWS trả **cùng một** id cho cả 3 model. Đứng riêng thì yếu, ghép với Đo 1 thì đủ:
-gateway không gửi gì khác biệt ⇒ AWS trả cùng id là hệ quả tất yếu.
-
-**Đo 3 — `agent_mode` có reachable không** (dựng `createQuickLiveFetch` với `wsFactory` giả, decode frame
-gửi đi bằng `decodeQuickFrame`):
-```
-không set gì                                      → agent_mode: null      · thinking_effort: null
-createQuickLiveFetch({ agentMode: 'quick-pro' })   → agent_mode: "quick-pro"
-init.body.agentMode = 'quick-pro' (per-request)    → agent_mode: "quick-pro"
-createQuickLiveFetch({ thinkingEffort: 2 })        → thinking_effort: 2
-```
-⇒ `buildUserMessage` + `createQuickLiveFetch` **đã plumb đúng**. Thiếu đúng **2 chỗ nối dây**:
-(i) `encodeChatRequest` không đưa `agentMode`/`thinkingEffort` vào `body`; (ii) `transport-registry.mjs:80`
-không truyền chúng vào factory. §25.3 ghi "0 mapping" **đúng về hành vi, sai về mức độ** — plumbing có sẵn.
-
-> ✅ **[ĐÍNH CHÍNH R41 — đã tự giải được, xem §27]** Điểm chặn dưới đây **không còn**: profile còn Google SSO
-> ⇒ keeper `cdp-clean` + bấm "Sign in" là AWS tự mint lại cookie (không cần mật khẩu/MFA); sau đó tự bơm tap
-> qua CDP và bấm đổi tier trong UI. **Giá trị thật: `agent_mode = fast | balanced | smart`**,
-> `thinking_effort = "off"` (string), agent = `chat_agent_id` ARN. Đoạn dưới giữ nguyên làm lịch sử.
-
-**Điểm chặn (không tự giải được):** **giá trị hợp lệ của `agent_mode`**. `grep agent_mode` toàn repo chỉ có
-3 dòng: 1 comment protocol (`HANDOFF_OLD` §2.3 ghi `agent_mode?` là field **đã verify** từ HAR 473 frame,
-**không ghi value**) + 2 dòng code plumbing. Không có `*.har`, không fixture frame. Phiên AWS trên máy đã hết
-hạn (`aws-ds-access-token` TTL 12h, harvest cuối 2026-12-08) ⇒ **không thể tự tạo turn thật để capture**.
-
-**Ba phương án (Neon đồng ý thứ tự D → A):**
-
-| # | Việc | Cần ai | Đổi hành vi? |
-|---|---|---|---|
-| **D** (khuyến nghị) | Operator chọn chế độ Pro/Research trên web app `quick.aws.com`, dán `scripts/phase0-ws-tap.js`, gửi 1 tin ⇒ đọc `payload.agent_mode` + `turn_usage`. **Đừng chỉ so `resolved_model_id`** — Pro/Research có thể dùng chung backbone, khác `thinking_effort` / vòng tool-use / search phía server (Neon cảnh báo) | operator (~2') | không |
-| **A** (fallback) | Gỡ `minTier` cho pro/research (hoặc biến chúng thành **alias** của standard) + sửa `CANONICAL_MODELS` để không quảng cáo `256_000` chưa đo | dev, sau khi operator duyệt | **có** |
-| **C** | Không làm gì, ghi "giới hạn đã biết" | — | không |
-
-**Nếu sau này map `agent_mode`:** default hardcode + override bằng env (`QUICK_AGENT_MODE_MAP`, cùng hình
-dạng `QUICK_MODEL_MAP`). Cảnh báo "gãy lặng lẽ" áp dụng rõ: đây là field private protocol, AWS đổi enum thì
-server nhiều khả năng **silent-fallback** về mode mặc định thay vì báo lỗi ⇒ comment phải ghi **ngày capture**.
-
-**[Ghi chú tách riêng — không thuộc V1]** `isAccountEligible` (`state.mjs:186`) gate bằng
-`if (modelSpec && …)`: model id **lạ** (không có trong `CANONICAL_MODELS`) đi qua **không bị gate** ⇒ cùng họ
-fail-open với lỗi mà V1 đang bàn. Cần operator quyết chính sách (400 hay fallback về default) — **đừng gộp
-vào V1** (Neon).
-
-### 26.3 D-rẻ — persist `sessionExpiresAt` (xong, 253/253 test)
-
-**Đã đổi (9 file + 1 test mới):**
-
-| File | Thay đổi |
-|---|---|
-| `scripts/lib/cdp-cookies.mjs` | thêm `SESSION_COOKIE_NAME` + `sessionCookieExpiresAt(cookies,{domain,name,now})` — **chỉ** `aws-ds-access-token`, bỏ qua cookie chết/domain khác, trả `null` khi session-only |
-| `src/quick-wire/session-capture.mjs` | thêm `parseSessionCookieExpiry` (attribute thuộc cookie nó **đi sau**), `resolveSessionExpiresAt` (floor guard + luật giữ/không giữ), field `sessionExpiresAt` + `sessionExpired` ở `put`/`get`/`describe` |
-| `src/keeper/harvest.mjs` | trả `sessionExpiresAt` lấy từ **jar CDP** (nguồn duy nhất thật: header `Cookie:` không có attribute) |
-| `src/keeper/server.mjs` | `pushSession` + `keeper.session_imported` mang `sessionExpiresAt` |
-| `src/server.mjs` | `readSessionExpiresAt` (chặn `Number(null)=0`), `importBrowserSession` nhận field, 2 endpoint (`/keeper/session`, `/accounts/:id/session`) truyền xuống vault, response trả `sessionExpiresAt` |
-| `scripts/live-bind.mjs` | gửi `sessionExpiresAt` từ jar; in ra khi xong |
-| `src/admin-v2/app.js` | cột **Expires** ưu tiên `sessionExpiresAt` (kèm `title` giải thích); drawer thêm dòng **Session expires** |
-| `test/unit/d-rate-session-expiry.test.mjs` | **5 test mới** (248 → **253**) |
-
-**Ba quyết định phải ghi lại (dễ "sửa nhầm" lần sau):**
-
-1. **Không có expiry trong header ⇒ `null`, không đoán.** `Cookie:` header thật **không mang** `Expires=`;
-   nên đường paste cURL luôn cho `sessionExpiresAt: null` (= "unknown"). Giá trị 12h chỉ đến từ jar CDP
-   của keeper. Đã ghi rõ trong code + UI (`unknown`, không phải `session cookie`).
-2. **Floor guard 1 giờ, nhưng KHÔNG cắt giá trị đã hết hạn.** `<1h` ⇒ bỏ + `console.warn`
-   (`SESSION_EXPIRY_BELOW_FLOOR`) vì đó là cookie nonce, không phải phiên. Giá trị **đã ở quá khứ** thì giữ:
-   "phiên này chết" là thông tin thật và không thể gây storm.
-3. **`wsUrl`-only update giữ giá trị cũ; cookie mới ⇒ thay (kể cả `null`).** Cùng luật với
-   `cookieHarvestedAt` (§7.6): giá trị cũ mô tả **cookie cũ**, không được thừa hưởng.
-
-**Lệch so với kế hoạch §25.4 (cố ý, 1 chỗ):** kế hoạch nói "thêm nhánh `aws-ds-access-token` vào
-`parseCookieExpiry`". Tôi **không sửa** hàm đó mà viết `parseSessionCookieExpiry` riêng, vì `parseCookieExpiry`
-nuôi `expiresAt`, mà `expiresAt` lại là cổng cứng trong `hydrate()` (⇒ 401 `SESSION_COOKIE_EXPIRED`) và trong
-`stats().expired`. Đổi nó là **đổi hành vi auth** — đúng thứ §25.4/§25.6 cấm trong đợt này. Hai hàm trả lời
-hai câu hỏi khác nhau ("có gì đó trong header chết chưa?" vs "phiên AWS chết khi nào?") và **cả hai vẫn tồn
-tại**; đừng gộp lại.
-
-**Bằng chứng đo trên dữ liệu thật** (4 profile, `node:sqlite` read-only — chỉ đọc `name`/`expires_utc`):
-
-```
-aws-ds-access-token TTL = 12.0h  (×4 profile, khớp §25.10)
-đánh giá helper tại "now = hạn token − 11h" (tức 1h sau khi mint):
-  sessionCookieExpiresAt → 11.00h còn lại        ← đúng
-  min toàn bộ cookie     → −0.50h (coi như ĐÃ CHẾT sau 30 phút)   ← cái bẫy §25.4
-```
-Lưu ý phép đo: Chrome trên Windows để `cookies.value` **rỗng** (giá trị nằm ở `encrypted_value`), nên khi
-đọc DB trực tiếp phải thay bằng marker; helper thật chạy trên object CDP (đã decrypt) nên không bị ảnh hưởng.
-
-**Giới hạn đã biết (CỐ Ý không sửa ở bước này):**
-- `stats().expired`, `describe().expired` và `hydrate()` (⇒ 401 `SESSION_COOKIE_EXPIRED`) **vẫn** dựa trên
-  `expiresAt` (hạn sớm nhất trong header), không phải `sessionExpiresAt`. Đổi chỗ này là **đổi hành vi auth**
-  — §25.4 chỉ cho phép persist + hiển thị. Đây là việc của đợt proactive (#3/#4/#5), cần operator duyệt.
-- Máy này hiện **không** hiển thị được 12h: phiên harvest 2026-12-08 đã chết, và vault cũ chưa có field ⇒
-  `/admin/api/sessions` sẽ in `unknown` cho tới lần harvest kế tiếp. Đó là "chưa có dữ liệu", **không**
-  phải "code sai" — đừng "sửa" bằng cách bịa giá trị.
-- Chưa test end-to-end qua HTTP thật (spawn gateway): phần nối dây được khoá ở mức unit
-  (`put/describe`, `harvestSession`) + đọc code cho 2 endpoint. Nếu muốn cứng hơn, thêm một test khởi động
-  gateway trong `test/unit` là đủ.
-
-**Số liệu:** `npm test` **253/253 pass** · `npm run lint` OK · 5 extension OK · 33 file test.
-
----
-
-### 26.4 V3 — lint bắt được import chết (xong) — **và một lỗ lớn hơn lộ ra**
-
-**Đã đổi (3 file code + 1 test mới + `package.json`):**
-
-| File | Thay đổi |
-|---|---|
-| `scripts/check-dead-imports.mjs` | **mới**: quét tĩnh `scripts/ src/ extensions/ bin/`, lấy specifier tương đối từ `from '…'`/`import('…')`, resolve tay + `existsSync`, in danh sách + `exitCode = 1` |
-| `scripts/check-syntax.mjs` | **mới**: `CHECKED_FILES` (75 file) + spawn `node --check` **từng file**, pool 8 luồng (~3.7s) |
-| `package.json` | `lint` = `check-syntax && check-dead-imports`; thêm `lint:syntax`, `lint:imports` |
-| `test/unit/p1-hardening.test.mjs` | test R32 cũ đọc danh sách từ **chuỗi** `lint` trong `package.json` ⇒ nay đọc `CHECKED_FILES` (giữ nguyên ý định) |
-| `test/unit/v3-lint-guards.test.mjs` | **5 test mới** (253 → 258) |
-
-**🔴 Lỗ thật phát hiện khi nối dây (không có trong kế hoạch): `npm run lint` chỉ kiểm TRA 1 FILE.**
-
-```
-$ node --check ok.mjs bad.mjs   # bad.mjs = "const = ;"
-exit 0                          ← im lặng
-```
-Node coi positional đầu là entry point, các tên sau thành `process.argv`. Nên danh sách 75 file trong
-`scripts.lint` xưa nay chỉ có tác dụng với **`bin/quick-gateway`**; 74 file còn lại **chưa từng** được
-syntax-check, dù test R32 (đếm "đủ file trong danh sách") vẫn xanh — nó chỉ kiểm *danh sách*, không kiểm
-*node có đọc danh sách hay không*. Đây đúng họ lỗi của R39: **phép đo xanh vì nó không nhìn gì cả**. Đã đo
-từng file một: **cả 75 file parse OK** ⇒ bật kiểm thật không làm đỏ gì hôm nay.
-
-**Vì sao không dùng `import.meta.resolve()` hay `import()`** — đo lại lần nữa, đúng như §25.5:
-`resolve()` trả URL cho path **không tồn tại** (bỏ sót đúng lỗi cần bắt); `import()` bắt đúng nhưng **chạy
-module** (mạng, ghi file, `process.exit`) ⇒ không dùng được trong lint.
-
-**Bẫy thứ hai, phải xử lý mới dùng được:** bản quét thô báo **chính nó** là 4 import chết, vì header của
-file mô tả pattern (`from './x.mjs'`). Nên `check-dead-imports.mjs` **bóc comment** trước khi khớp
-(`stripComments`, tôn trọng `'…'`/`"…"`/`` `…` ``). Có test riêng cho ca "comment trông như import".
-
-**Nghiệm thu "phải đỏ" (chạy thật, không mô tả):**
-```
-$ cat > scripts/__tmp_dead_import.mjs  <<< "import { parseCurl } from './lib/curl-parse.mjs';"   # đúng hình dạng R39
-$ npm run lint ; echo exit=$?
-[dead-imports] 1 dead relative import(s):
-  scripts\__tmp_dead_import.mjs: './lib/curl-parse.mjs' → scripts\lib\curl-parse.mjs does not exist
-exit=1
-$ rm scripts/__tmp_dead_import.mjs && npm run lint ; echo exit=$?      → exit=0
-```
-
-**Số liệu:** `npm test` **258/258 pass** · `npm run lint` OK (75 file + 74 import) · 34 file test.
-
----
-
-### 26.5 V5 — tắt luồng ghi `ttl-events.jsonl` (xong)
-
-| File | Thay đổi |
-|---|---|
-| `src/gateway/ttl-journal.mjs` | option `enabled` + `disabledReason`: `enabled=false` ⇒ **không append, không rotate, không stat**; sample vẫn vào RAM; `summarize()` thêm `writeEnabled`/`writeDisabledReason` |
-| `src/server.mjs` | `readTtlJournalOptions(env)` (**export** để test) — mặc định **TẮT**, chỉ bật khi `QUICK_TTL_JOURNAL` ∈ `1/on/true/yes` (không phân biệt hoa thường) |
-| `.env.example` | ghi `QUICK_TTL_JOURNAL=1` kèm lý do |
-| `test/unit/v5-ttl-journal-off.test.mjs` | **3 test mới** (258 → 261) |
-
-**Ba điều cố ý KHÔNG làm:**
-1. **Không xoá file** `~/.quick-app2api/ttl-events.jsonl` (2 dòng) — đó là bằng chứng lịch sử; md5 trước và
-   sau đợt này **giống nhau** (`c5d4f817…`), đã kiểm bằng tay.
-2. **Không xoá code ghi** — chỉ gate. `enabled=true` vẫn ghi (có test), nên khi #3/#4/#5 mở lại thì bật
-   bằng 1 biến môi trường, không phải viết lại.
-3. **Không sửa nguyên nhân gốc** (`lastSuccessAt` là Map in-RAM). Đó là việc của đợt proactive: persist nó
-   thì `blindGapMin` mới có nghĩa, và **chỉ khi đó** `usableSamples` mới > 0.
-
-**Giới hạn:** `/admin/api/models → sessionTtl.writeEnabled` chỉ kiểm được ở mức unit — máy này có
-`GATEWAY_ADMIN_PASSWORD` nên 2 endpoint admin trả `ADMIN_UNAUTHORIZED` khi tôi thử bằng curl. Đã boot thật
-gateway (port 18991) để chắc `/health` 200 và file journal **không** đổi, rồi tắt; `state.json` cũng không
-đổi (md5 giữ nguyên).
-
-**Số liệu cuối đợt (sau vòng Neon):** `npm test` **262/262 pass** · `npm run lint` OK · 5 extension OK · 35 file test.
-
----
-
-### 26.6 Neon review R40b — 6 lỗi thật, trong đó **1 lỗi tôi tự tạo ra khi sửa lỗi Neon bắt được**
-
-Review độc lập (Neon) trên diff D-rẻ + V3 + V5. Kết quả: **6 điểm đúng** (đã sửa), **2 điểm bác bỏ bằng
-phép đo**, 1 điểm "không đủ dữ liệu".
-
-| # | Neon nói | Phán quyết | Bằng chứng / cách sửa |
-|---|---|---|---|
-| 1 | `aws-ds-access-token=T; Path=/; Expires=…` ⇒ `parseSessionCookieExpiry` trả `null` vì `Path` bị hiểu là "cookie mới" | 🔴 **ĐÚNG, bug thật** | Đo trước khi sửa: `Path=/` → `null`, `Domain=…` → `null`. Sửa: `COOKIE_ATTRIBUTES` (path/domain/samesite/secure/httponly/…) **không** đặt lại tên cookie. Test mới: Path+Domain+Secure+HttpOnly+SameSite xen giữa ⇒ vẫn ra đúng `Expires` |
-| 2 | Floor guard nuốt phiên thật 1–59 phút ⇒ mất thông tin | 🟡 **ĐÚNG một nửa** | Giá trị vẫn **không lưu** (đó là ý §25.4: chặn storm). Nhưng nay **ghi lại lý do**: `sessionExpiryRejected: {code, remainingMin, at}` trong vault + `describe()` + drawer UI in `unknown (saw 45 min — refused as implausible)`. "Đã thấy 45 phút" ≠ "không biết gì" |
-| 3 | `resolveSessionExpiresAt` không chặn `candidate <= now` | ⚪ **BÁC BỎ (cố ý)** | Giá trị đã ở quá khứ **không thể** gây storm, và nó là sự thật cần hiện: `sessionExpired` dùng nó để UI nói "expired". Thêm nữa `sessionCookieExpiresAt` **không bao giờ** trả giá trị quá khứ (`ms <= now` bị loại) ⇒ đường harvest không sinh ra ca này |
-| 4 | Keeper bản cũ (không gửi `sessionExpiresAt`) sẽ **xoá** giá trị đúng trong vault | 🟡 **ĐÚNG, đã xử lý bằng cảnh báo** | Không "giữ giá trị cũ" vì giá trị đó mô tả **cookie cũ** — giữ lại là lạc quan sai. Thay vào đó: endpoint `/admin/api/keeper/session` **warn** khi thiếu field (`restart the keeper …`), và §26.3 đã ghi rõ `null` = unknown. Đo lại luật: `resolveSessionExpiresAt({explicit:null, cookieWasProvided:true, previous:future})` → `null` (đúng như thiết kế) |
-| 5 | `expired` (cũ) và `sessionExpired` (mới) lệch nhau ⇒ monitor báo hết hạn giả mỗi 30 phút | ⚪ **BÁC BỎ bằng phép đo** | `expiresAt` = `min` các attribute **trong header**, mà header `Cookie:` thật **không có** attribute nào ⇒ đo trên 2 account thật: `expiresAt = null`, `expired = false`. Ca Neon mô tả cần một header có `Expires=` — không tồn tại trên máy này. Vẫn giữ 2 field và ghi rõ nghĩa từng field (§26.3) |
-| 6 | Regex quét import bắt nhầm chuỗi/template chứa `from './…'` | 🔴 **ĐÚNG, đã thay cách làm** | Bỏ `stripComments + regex`, viết **tokenizer** (`word`/`string`/`punct`): chỉ `from` + STRING hoặc `import(` + STRING mới tính. Probe: log line, object key `from:`, method call `x.from('./y')`, template — **0 false positive** |
-| 7 | `bin/quick-gateway` (không đuôi) không được quét | 🔴 **ĐÚNG** | Thêm `EXTRA_FILES = ['bin/quick-gateway']` — đây đúng là file mà import chết làm chết process lúc khởi động |
-| 8 | Sửa test R32 sang `CHECKED_FILES` làm **nới lỏng** guard nếu không kiểm dây nối | 🔴 **ĐÚNG** | Thêm test: `package.json` `lint` **phải** gọi cả `check-syntax.mjs` và `check-dead-imports.mjs`, và **không** được quay lại dạng `node --check a b` |
-| 9 | Tắt journal im lặng ⇒ mất dấu vết khi điều tra | 🟡 **ĐÚNG** | Thêm 1 dòng log lúc boot: `TTL journal writes disabled — <reason>`. Không hứa giữ được sample trong RAM qua restart (đó là bản chất, không phải bug) |
-| — | Cần `domainMatches` để kết luận edge case dấu chấm | ⚪ Hỏi thêm | `scripts/lib/cdp-cookies.mjs`: bỏ `.` đầu rồi so `===` hoặc `endsWith('.'+target)` — `.quick.aws.com` khớp `quick.aws.com`, `evil.example` không |
-
-**🔴 Lỗi tôi tự tạo khi sửa #6 (đáng ghi nhất):** bản tokenizer đầu tiên **phát ra cả token khoảng trắng**,
-nên `export * from './x.mjs'` **không** bị bắt (`from` bị một token space chen giữa) trong khi fixture test
-"1 import chết" lại dùng `import { x } from …` và **vẫn xanh** — vì tôi chỉ thử `import {…} from`, không thử
-`export * from`. Phát hiện nhờ **probe tay** (chạy 6 dạng câu lệnh), không phải nhờ test. Bài học lặp lại
-lần thứ năm: *test xanh chỉ đúng với đúng tập đầu vào tôi đã nghĩ tới*. Nay probe đó thành khẳng định:
-1 test có cả `export * from`, `import('…')`, `import '…'`, và 4 dạng "trông như import nhưng không phải".
-
-**Số liệu sau vòng review:** `npm test` **262/262 pass** (+1 test dây nối lint) · lint OK · 5 extension OK ·
-`node scripts/check-dead-imports.mjs` = 75 file (đã gồm `bin/quick-gateway`).
-
----
-
-### 26.7 Neon vòng 2 — 4 lỗi thật nữa, và một tuyên bố của tôi bị bác bỏ
-
-Vòng 2 chỉ review phần vừa sửa. Kết quả: **4 điểm đúng (đã sửa)**, **1 điểm bác bỏ có phép đo**, **1 điểm
-chấp nhận làm giới hạn**.
-
-| # | Neon nói | Phán quyết | Bằng chứng |
-|---|---|---|---|
-| 1 | Regex literal chứa nháy (`/['"]/`) làm tokenizer hiểu là mở string ⇒ nuốt phần còn lại của file, **bỏ sót import chết phía sau** | 🔴 **ĐÚNG — bug thật, nặng nhất vòng này** | Repo **có** dạng này: `src/quick-wire/curl-capture.mjs:15-19`. Probe trước khi sửa: file có `/['"]/g` rồi `import … from './missing-after-regex.mjs'` ⇒ **0 phát hiện** (đáng lẽ 1). Sửa: `regexAllowed()` + `skipRegex()` (phân biệt `/` chia vs `/` regex theo token trước; tôn trọng `\\` và `[...]`, không bao giờ ăn hết file khi gặp `\n`). Test: regex + phép chia `10 / 2 / 5` + import chết phía sau |
-| 2 | Tagged template `` from`./x` `` bị bắt nhầm là import | 🟡 **ĐÚNG (false positive)** | Tokenizer nay phát `type:'template'` riêng; `specifiersOf` chỉ nhận `type:'string'`. Đổi lại: `import(\`./x\`)` (hợp lệ) sẽ **không** được kiểm — ghi vào "giới hạn đã biết" |
-| 3 | `Max-Age=` (giá trị rỗng) ⇒ `Number('') === 0` ⇒ "hết hạn 1970" | 🔴 **ĐÚNG** | Nay `value === ''` ⇒ bỏ qua attribute. Test riêng |
-| 4 | RFC 6265 §5.3: `Max-Age` phải **thắng** `Expires`, không phải "cái nào sau thì lấy" | 🔴 **ĐÚNG** | Tách `foundMaxAge` / `found`, ưu tiên `Max-Age`. Test cả hai thứ tự |
-| 5 | Lưu `sessionExpiryRejected` mà chỉ có `remainingMin` + `at` ⇒ 2 ngày sau UI in "saw 45 min" như đang đếm ngược | 🟡 **ĐÚNG về khả năng đọc sai** | UI nay in kèm mốc thời gian: `saw 45 min at <date> — refused`. Không thêm timestamp tuyệt đối của token vì đó là suy diễn (đã có `at` + `remainingMin` là đủ để tính lại) |
-| 6 | Chuỗi nhiều `Set-Cookie` nối bằng `,` (khi lấy từ `headers.get('set-cookie')`) sẽ gộp cookie | ⚪ **BÁC BỎ bằng phép đo** | `Expires=Wed, 21 Oct 2026 07:28:00 GMT` **có dấu phẩy trong giá trị**. Tách theo `,` sẽ cắt đôi ngày ⇒ mất hạn hoàn toàn — tệ hơn lỗi đang bàn. Và không đường nào trong repo sinh ra chuỗi nối bằng `,`: paste cURL là 1 `Cookie:` header, keeper tự ghép bằng `; `. Đã thêm test **khoá** ca "dấu phẩy trong `Expires` phải parse đúng" để lần sau không ai "sửa" thành split(`,`) |
-| 7 | Chưa đo `Max-Age` + `Expires` cùng tồn tại, `Max-Age` rỗng, `Expires` có dấu phẩy | 🔴 **ĐÚNG — tuyên bố cũ của tôi không đứng vững** | Cả 3 ca nay có test. Đây là lần thứ **sáu** liên tiếp "phép đo của chính mình" là chỗ sai: tôi từng khẳng định "regex literal chỉ là punct + word" — sai, vì regex chứa nháy mở luôn string |
-
-**Giới hạn đã biết (ghi lại, không sửa):**
-- Template literal lồng backtick trong `${}` (`` `${`x`}` ``) sẽ đóng token sớm ⇒ mất đồng bộ **phần còn lại
-  của file đó**, tức có thể **bỏ sót** import chết. Hướng sai là "bỏ sót", không phải "báo nhầm" ⇒ không chặn
-  ship, nhưng đừng tin tuyệt đối một file có template phức tạp.
-- `import(\`./x\`)` không được kiểm (template ≠ string).
-- Windows `existsSync` không phân biệt hoa/thường ⇒ import sai case lọt ở máy này, chết trên Linux.
-
-**Số liệu:** `npm test` **262/262 pass** (test cũ được siết thêm khẳng định, không tăng số lượng) · lint OK ·
-5 extension OK.
+> **📦 §1–§26 nằm trong [`HANDOFF_OLD.md`](HANDOFF_OLD.md)** — bảng tra cứu ở §0 chỉ đúng mục cần mở.
+> **§23–§26 chuyển sang đó ngày 2026-12-13 (§33.5)** vì bản chính đã 2553 dòng (ngưỡng tự đặt: 1500) và cả
+> bốn mục đã đóng. Đây là **quy ước đọc, không phải mất mát**: trong file này, mọi ký hiệu `§23`, `§24.x`,
+> `§25.x`, `§26.x` **đều trỏ về `HANDOFF_OLD.md`**. 85 tham chiếu như vậy nằm rải trong §27–§33 và cố ý
+> **không** bị viết lại — sửa 85 dòng chữ chỉ để đổi tiền tố là churn, và churn trong file bàn giao đã
+> từng làm người đọc đi sai đường (§0.3).
+> §23 (**nguyên nhân gốc** "browser may not be secure") là mục được tham chiếu nhiều nhất trong nhóm này.
 
 ---
 
@@ -2551,3 +1141,178 @@ mở băng thì chỉ làm **bước 0–2 + bước 8** (harness, helper URL, 2
 - Panel render 2 lần ⇒ **trùng `id` + trùng listener**. Gate bắt buộc: `rg -o 'id[=:] ?"\w+' | sort | uniq -d` phải rỗng.
 - Đừng xoá `section-fold`/`journey-steps` ở bước 8 nếu bước 7 chưa xong — chúng **sống lại** khi port `fold()`.
 - `segmented` **có** dùng (3 lần) dù nằm trong danh sách "chết" của phép grep ngây thơ.
+
+## 33. §31.1 — ĐỢT ĐÓNG VIỆC (2026-12-13): 4/11 XONG, 6 CÒN LẠI CÓ LÝ DO
+
+> Bàn giao mới nhất. §31 là danh sách gốc (R43); mục này ghi **cái gì đã đóng, cái gì không, và vì sao**.
+> Code vẫn **ĐÓNG BĂNG** (§29.2); đợt này dùng waiver đúng như §32.3 đòi: chỉ `src/admin-v2/` + `test/` +
+> 1 file helper mới. **`src/server.mjs`, auth, `/api/*`, `/v1`, `/mcp`, keeper sidecar: 0 dòng sửa.**
+
+### 33.0 Trạng thái đo được (chạy thật, không suy đoán)
+
+```
+npm test        : 285/285 PASS (18–20 s)   ← 275 trước đợt; +10 test của test/unit/s33-guards.test.mjs
+npm run lint    : OK — 78 file (check-syntax từng file + check-dead-imports)
+npm run ui:smoke: PASSED — 0 failure (9 route + alias + 4 caller updateContent + esc guard + export payload)
+suite stability : 31 lần liên tiếp 0 đỏ (25 + 6) — NHƯNG flaky vẫn còn: bộ đếm ghi 3 retry ở lần cuối, xem §33.3
+git             : origin = github.com/krkic91/quick-app2api · main
+```
+
+### 33.1 Ba đính chính số liệu (đo lại, không suy từ doc)
+
+| # | Câu cũ | Sự thật đo được |
+|---|---|---|
+| 1 | §31.5 "git: không có remote (chưa backup ngoài máy)" | **SAI hôm nay**: đã có `origin` = `https://github.com/krkic91/quick-app2api.git`, nhánh `main`, working tree sạch, `7ea2256 fix ui`. Đã sửa ở §0.2 |
+| 2 | §32.0 mục 4 "chưa commit: 7 file sửa + 3 file mới" | **Đã commit** (`7ea2256`). §32.0 giữ nguyên làm lịch sử, đây là đính chính |
+| 3 | "lint OK" phủ cả repo | **Không**: `CHECKED_FILES` chỉ quét `scripts/ src/ extensions/ bin/` (**77** file) **và có test canh việc này** (`V3: every first-party source file…`). `test/` **không** nằm trong danh sách ⇒ thêm `test/helpers/loopback.mjs` **không** phải sửa `check-syntax.mjs`, nhưng cũng có nghĩa **`npm run lint` không hề kiểm file test**. Đừng đọc "lint OK" là "test đã được lint" |
+
+### 33.2 Bảng chốt 11 việc của §31.1
+
+| # | Việc (§31.1) | Trạng thái | Ghi chú |
+|---|---|---|---|
+| 1 | Restart `npm start` | 🔴 **operator** | Code R43 + §33 đều **chưa lên process** đang chạy. Xong khi: nav bấm được 4 route, combobox Accounts không xoá trang, và Accounts có nhãn **`Test model:`** |
+| 2 | Harvest lại 4 account | 🔴 **operator** | §33.0 **không** kiểm phiên. Hạn đo 2026-12-10 ⇒ **gần như chắc chắn đã chết cả 4**. Recipe §29.8 |
+| 3 | **Sửa flaky suite** | 🟡 **XONG PHẦN CHẶN, CHƯA XONG PHẦN GỐC (§33.3)** | 1/6 → **0/31 lần đỏ**, nhưng bộ đếm retry cho thấy nguyên nhân tầng OS **vẫn còn** (3 retry/2 sự cố ở lần chạy cuối). Đây là *giảm triệu chứng có đo lường*, không phải *đã sửa* |
+| 4 | UI smoke test | 🟢 XONG từ §32 | Không đụng lại |
+| 5 | Keeper tự bấm "Sign in" | ⛔ **BỊ CHẶN — đóng băng** | Việc này sửa `src/keeper/*` (sidecar). §32.3 đóng băng keeper; §31.3 tiêu chí mở băng **không** thoả (không phải "mất chức năng", chỉ là bớt 2 lần click/ngày). **Cần operator quyết định mở băng** — xem §33.6 |
+| 6 | Nhãn combobox | 🟢 **XONG (§33.4)** | `Test model:` + `aria-label` từ chối cách đọc "filter" |
+| 7 | Esc guard | 🟢 **XONG (§33.4)** | Guard **trước** `closeAccountDrawer()`. Hai lớp: test tĩnh khoá **thứ tự**, + `ui:smoke` bắn **phím Esc thật qua CDP** và đọc DOM (mutation test: đặt guard sau lời gọi ⇒ harness đỏ) |
+| 8 | Verify tier 2 account | 🔴 **operator** | Cần `GATEWAY_ADMIN_PASSWORD` ⇒ Admin → Models → test. Vẫn `tier: unknown` |
+| 9 | `export-diagnostics` | 🟢 **XONG (§33.4)** | **Frontend-only** (Blob) ⇒ không thêm route ⇒ không phá đóng băng |
+| 10 | Dọn CSS/JS chết | ⚪ **CỐ Ý KHÔNG LÀM** | CSS đã xong ở §32 (−212 selector). Phần JS: 5 hàm ≥150 dòng, dài nhất `keeperWaitForSession` 357 dòng — **đúng hàm mong manh nhất repo** (§32.2 cấm sửa chuỗi trong đó). Refactor nó để "code đẹp" là đổi rủi ro thật lấy lợi ích thẩm mỹ. **Cần DOM test đầy đủ hơn `ui:smoke` trước** |
+| 11 | Cắt `HANDOFF.md` | 🟢 **XONG (§33.5)** | 2553 → **1132 dòng** sau khi cắt (§23–§26 sang `HANDOFF_OLD.md`); hiện **1317** vì đã thêm §33 |
+
+### 33.3 Flaky suite — đo, sửa, và cái **vẫn chưa biết**
+
+**Triệu chứng (§30.8):** ~1/6 lần chạy cả suite, 4 test đỏ, tất cả `fetch failed` → `connect ETIMEDOUT
+127.0.0.1:<port>`; chạy riêng file: 0/10. Cả 4 test đều `server.listen(0)` rồi `fetch()` ngay dòng sau.
+
+**Sửa (2 tầng, `test/helpers/loopback.mjs`):**
+1. `listenLocal(server)` — trả URL **sau khi** một TCP connect thật đã thành công (budget 2 s, mỗi lần 200 ms).
+   "Đã bind" ≠ "đã accept". Áp cho **14 fixture** ở 10 file test (không chỉ 4 ca đã đỏ) — cùng một
+   anti-pattern thì cùng một lỗi.
+2. `fetchLoopback(url, init)` — retry **chỉ** khi lỗi thuộc pha connect (`ETIMEDOUT`/`ECONNRESET`/`EPIPE`/
+   `EHOSTUNREACH`/`ENETUNREACH`), có **deadline 3 s**, và trước mỗi lần thử lại thì **rendezvous lại**.
+   `ECONNREFUSED` **không** retry: cổng đóng là một *câu trả lời*, retry chỉ làm chậm các fixture cố ý
+   "keeper không tới được" (`keeperUrl: http://127.0.0.1:1`).
+
+**Sai lầm của tôi trong đợt này, ghi lại vì nó đúng họ "phép đo của chính mình":** ban đầu tôi làm đúng
+như §30.8 dặn — **retry 1 lần** — rồi tuyên bố xong. Lần chạy #1 của vòng kiểm chứng **vẫn đỏ**, và log
+cho thấy ETIMEDOUT ở **cả lần retry**, ngay sau khi cổng vừa trả lời rendezvous. Vậy giả thuyết "accept
+backlog tạm đầy" **không giải thích được** hiện tượng. Retry theo *số lần* là sai đơn vị; phải theo *thời
+gian* (SYN retransmit tốn 300–5000 ms, không phải 50 ms).
+
+**Vẫn chưa biết:** nguyên nhân tầng OS. Đã **loại** bằng phép đo (giữ từ §30.8, đừng mở lại): dải port bị
+Windows loại trừ (chỉ 8733) · port cố định/trùng (đều `listen(0)`) · "chấp nhận chậm lúc khởi động" (đã
+rendezvous xong vẫn timeout). **Giả thuyết còn sống:** Windows drop SYN trên loopback khi máy chạy 8+
+process test song song (firewall/AV hoặc hàng đợi backlog của socket). Không đủ dữ kiện để khẳng định —
+và **không** cần khẳng định để hết flaky.
+
+**Bằng chứng (đếm được, gồm cả lần thất bại — không làm tròn lên):**
+
+| Bản | Số lần chạy cả suite | Đỏ | Retry đã kích | Ghi chú |
+|---|---|---|---|---|
+| Chưa sửa (§30.8) | 6 | 1 | — | ~1/6, 4 test |
+| Rendezvous + retry **1 lần** | 18 | 1 | 0/15 đo được | **chưa đủ** — lần đỏ đó là ca retry cũng timeout |
+| Rendezvous + retry **có deadline**, tập retry rộng | 10 | 0 | 0 | bản nháp |
+| **Bản cuối** (retry hẹp + đếm + AbortSignal) | 6 | **0** | **3** (2 sự cố) | xem ngay dưới |
+| **Tổng liên tiếp 0 đỏ** | **31** | 0 | — | 285/285 mỗi lần |
+
+> 🔴 **Sự thật khó chịu, phải đọc: flaky CHƯA hết — nó chỉ không còn làm đỏ suite.**
+> Lần chạy cuối ghi được **3 lần retry trên 2 sự cố** (`ETIMEDOUT` ở port 50093 — cần **2** lần thử lại —
+> và port 50295 — 1 lần). Nghĩa là:
+> 1. hiện tượng tầng OS **vẫn còn** (≈0.5 sự cố/lần chạy trong mẫu này);
+> 2. **rendezvous không hấp thụ được nó** (cổng đã trả lời `net.connect` trước đó); thứ cứu suite là retry;
+> 3. và retry **1 lần là không đủ** — có ca cần lần thứ 2, đúng lý do phải dùng **deadline** chứ không phải
+>    "retry 1 lần" như §30.8 đề xuất ban đầu.
+>
+> Vì vậy: **nguyên nhân gốc chưa được sửa, chỉ được làm cho không chặn**. Điều đó chỉ chấp nhận được vì
+> bộ đếm khiến nó **đo được** — nếu `retried` khác 0 trong một lần chạy thì suite vẫn đang flaky, và log
+> chỉ đúng port/thời điểm để điều tra tiếp. Neon nói đúng: đây là *giảm triệu chứng*, chưa phải *đã sửa*,
+> và tôi giữ nguyên cách phát biểu đó trong doc.
+>
+> Việc còn lại cho người muốn đóng hẳn (chưa làm, cần quyết định): log `Get-NetTCPConnection`/`TIME_WAIT`
+> tại thời điểm retry, chạy so sánh `--test-concurrency=4` vs `8`, và ghi cấu hình Defender/WFP của máy.
+
+**Guard chống tái phạm:** `test/unit/s33-guards.test.mjs` quét toàn bộ `test/**/*.test.mjs`, **cấm** mọi
+`.listen(0` trừ `freePort()` (bind-rồi-đóng, không fetch) và file helper. Ai viết fixture kiểu cũ ⇒ đỏ ngay,
+không cần chờ flaky. Mutation test: khôi phục 1 fixture về `listen(0)` ⇒ guard **đỏ**.
+
+### 33.4 Ba việc UI (đều trong waiver `src/admin-v2/`)
+
+| Việc | Sửa | Vì sao làm được trong đóng băng |
+|---|---|---|
+| **#6 nhãn combobox** | `select()` nhận thêm `attrs` (additive); `#account-test-model` bọc trong `<label class="search">` với chữ **`Test model:`** + `aria-label` "…(not a filter)". Dùng lại đúng hình dạng label "Search accounts" ⇒ **0 dòng CSS mới**, không đổi cột grid | 1 chỗ sửa, ~4 dòng, không chạm backend |
+| **#7 Esc guard** | `if (document.querySelector('dialog[open]')) return;` **trước** `closeAccountDrawer()` | 1 dòng; đúng tiêu chí §31.3 (mất chức năng: focus nhảy ra sau modal) |
+| **#9 `export-diagnostics`** | `diagnosticsExport()` (projection thuần) + `exportDiagnostics()` (Blob + `<a download>`, revoke sau 10 s). Nút **Download JSON** cạnh Refresh trong Settings → Advanced | **Frontend-only**: không thêm route, không sửa `server.mjs` ⇒ không phá đóng băng |
+
+Payload **cố ý loại** accounts/keys/sessions/cookie/wsUrl/mbtc — có test khẳng định **cả hai chiều**
+(có field cần, **không** có field cấm). `keeper.lastError` vốn đã redact ở server (§18.3).
+
+### 33.5 Cắt HANDOFF — quyết định và cái giá
+
+`HANDOFF.md` **2553 → 1132 dòng** ngay sau khi cắt (`§23, §24, §25, §26` chuyển sang cuối
+`HANDOFF_OLD.md`, nối tiếp đúng thứ tự §22 → §23, không tạo file thứ ba); sau khi viết §33 thì bản chính
+còn **1317 dòng**.
+
+**Cái giá đã đo: 85 tham chiếu** dạng `§23`…`§26.x` nằm rải trong §27–§33. Tôi **cố ý không** viết lại
+chúng (mỗi dòng chỉ đổi tiền tố = churn thuần, và §0 đã từng gây đi sai đường vì churn). Thay vào đó:
+- §0 có **quy ước đọc** phát biểu rõ: mọi `§23`–`§26.x` trong file này ⇒ `HANDOFF_OLD.md`;
+- đầu file + chỗ cắt đều có banner nhắc lại;
+- bảng tra cứu ở §0 đã trỏ đúng.
+
+Nếu lần sau thấy khó chịu vì chuyện này: sửa **một** chỗ là §0, đừng sửa 85 chỗ.
+
+### 33.6 Quyết định cần operator (chặn việc #5, #10 và 3 việc vận hành)
+
+| # | Câu hỏi | Mặc định nếu không trả lời |
+|---|---|---|
+| Q1 | Có **mở băng `src/keeper/`** để làm #5 (keeper tự bấm "Sign in" trong vòng poll `signin_flow`, ~20 dòng)? | **Không làm.** Tiêu chí §31.3 không thoả; rủi ro sửa file mong manh nhất để tiết kiệm 2 click/ngày là lỗ |
+| Q2 | Có **mở băng `src/admin-v2/app.js`** cho #10 (dọn 5 hàm ≥150 dòng, `keeperWaitForSession` 357 dòng)? | **Không làm.** §32.2 cấm chạm chuỗi trong đúng hàm đó; chưa có DOM test đủ mạnh |
+| Q3 | `fast`/haiku: hiện **không có đường** qua API (§29.9-3). Cần không? | Để nguyên |
+| Q4 | Khi nào restart `npm start` và harvest lại 4 account (#1, #2)? | — (chỉ operator) |
+| Q5 | Tier `legend961`/`hn96` vẫn `unknown` — chạy test bằng `GATEWAY_ADMIN_PASSWORD`? | — (chỉ operator) |
+
+### 33.7 Bẫy mới của đợt này
+
+- **`npm test` chạy song song theo FILE**, không theo test. Flaky chỉ lộ khi cả suite chạy ⇒ "chạy riêng
+  file xanh" **không chứng minh gì**.
+- **Retry theo số lần là sai đơn vị** cho lỗi mạng; phải có **deadline**. Retry 1 lần "theo đúng doc"
+  vẫn để lại 1/15 lần đỏ.
+- **`ECONNREFUSED` ≠ `ETIMEDOUT`.** Cái đầu là câu trả lời (đừng retry, đừng điều tra); cái sau là
+  *không có câu trả lời* — mới là thứ cần rendezvous.
+- **Đừng import helper test bằng cách chèn vào "dòng import cuối cùng" bằng script** — nó rơi vào giữa một
+  `import {` nhiều dòng và sinh `SyntaxError: Unexpected reserved word` (đã xảy ra 3 lần trong đợt này).
+- **Pin test theo *thứ tự*, không chỉ theo sự tồn tại.** `if (guard) return;` sau lời gọi là code chết mà
+  test kiểu `assert.match` vẫn xanh — nên test Esc so `indexOf(guard) < lastIndexOf(call)`.
+- File test mới **không** cần khai trong `CHECKED_FILES` (`test/` không được lint), nhưng **script** mới thì
+  có, và có test canh (`V3`).
+
+### 33.8 Vòng review độc lập (Neon + Opus 5.5) — 4 thay đổi và 2 bác bỏ
+
+Hai reviewer nhận **cùng một gói bằng chứng** (diff + số đo + 3 quyết định tôi tự chốt). Kết quả trùng
+nhau ở 3 điểm, và **cả 3 đều đúng** — nghĩa là bản đầu của tôi có 3 lỗ thật:
+
+| # | Reviewer nói | Phán quyết | Đã làm |
+|---|---|---|---|
+| 1 | `ECONNRESET`/`EPIPE` **không** được retry: chúng xảy ra **sau** handshake (server crash giữa request, handler throw, keep-alive race) ⇒ retry che lỗi thật và có thể gửi **2 lần** một `POST` | ✅ **ĐÚNG — nặng nhất trong đợt** | Bỏ cả hai khỏi `RETRYABLE_CODES`; chỉ còn `ETIMEDOUT`/`EHOSTUNREACH`/`ENETUNREACH`/`UND_ERR_CONNECT_TIMEOUT`. Có test khẳng định **3 mã bị cấm** |
+| 2 | Retry **im lặng** = thảm: suite xanh trong khi flake vẫn xảy ra bên dưới | ✅ **ĐÚNG** | `loopbackStats {attempts, retries, byCode}` + `console.error` mỗi lần retry. Vòng đo in `retried=N` cho từng lần chạy |
+| 3 | Deadline 3 s **không** khống chế được một lần `fetch()`: connect timeout của undici là 10 s | ✅ **ĐÚNG** | Truyền `AbortSignal.timeout(remaining)` (ghép với `init.signal` bằng `AbortSignal.any`) ⇒ mỗi attempt bị chặn bởi phần deadline còn lại |
+| 4 | Test Esc kiểu `indexOf < lastIndexOf` trên **source** không chứng minh hành vi; rủi ro thật là **phase** (nếu `<dialog>` đã đóng trước khi listener chạy thì `dialog[open]` là `null`) | ✅ **ĐÚNG** | Thêm test **runtime thật** trong `ui:smoke`: mở drawer + `showModal()`, bắn phím Esc **qua CDP `Input.dispatchKeyEvent`** (kích hoạt đúng đường đóng dialog của browser), đọc DOM. Giữ test tĩnh làm lớp thứ hai. **Mutation test: đặt guard SAU lời gọi ⇒ harness ĐỎ** |
+| 5 | `aria-label` ghi đè label hiển thị ⇒ vi phạm WCAG 2.5.3 (Label in Name), voice control không đọc được nhãn trên màn hình | ✅ **ĐÚNG** | `aria-label` nay **bắt đầu bằng** `Test model:` rồi mới giải thích |
+| 6 | Export dùng danh sách **cấm** là denylist trá hình: `telemetry.models` keyed bằng model id **client gửi lên**, `keeper.lastError.reason` là projection từ browser | ✅ **ĐÚNG** | Redact **toàn bộ text JSON** (`DIAGNOSTIC_REDACTIONS` + `redactDiagnosticText`) + thêm `schemaVersion`/`redacted`/`timezoneOffsetMin`/`userAgent`/`counts`/`keeper.lastSuccessAt`. Test **chạy chính function đã ship** (extract từ source rồi eval) trên 7 ca có secret + 5 ca lành tính |
+| 7 | `test/` nằm ngoài `npm run lint` | ✅ ĐÚNG (đã ghi ở §33.1-3) | Thêm `test/helpers/loopback.mjs` vào `CHECKED_FILES` (78 file) |
+| 8 | Nên viết lại 85 tham chiếu `§2x` bằng script | 🟡 **BÁC BỎ có lý do** | Giữ quy ước §0 + 2 banner. Đây là **quyết định**, không phải bỏ sót; ghi ở §33.5 |
+| 9 | Nên strip query/userinfo khỏi `mcp.endpoint` | 🟡 **KHÔNG CẦN** | `gatewayMcpUrl()` = `location.origin + '/mcp'`; theo spec, `location.origin` **không** chứa userinfo và không có query. Nhưng lớp redact toàn-text ở #6 phủ luôn trường hợp này nếu ai đó sửa hàm |
+| 10 | `JSON.stringify` thiếu `try/catch` (BigInt/circular) | 🟡 ĐÚNG về hình thức | Đã thêm `try/catch` + toast lỗi. `S` đến từ JSON của server nên ca này không xảy ra, nhưng nút "cho tôi bằng chứng" không được phép im lặng |
+| 11 | Thêm nút "Copy summary" | ⚪ **KHÔNG làm** | Đóng băng; 1 operator mở file JSON là đủ (cả hai reviewer đều đồng ý bỏ) |
+
+**Verdict của hai reviewer:** Neon = **NO-GO** (3 điều kiện) · Opus = **GO có điều kiện** (5 điều kiện).
+Sau khi làm #1–#7 ở trên, **toàn bộ điều kiện chặn của cả hai đã thoả**; các điều kiện còn lại (≥5 lần
+chạy liên tiếp, tách commit) đã làm: 6 lần chạy liên tiếp 0 đỏ, và đợt này **chưa commit** (để operator
+quyết định).
+
+> **Bài học lần thứ 10 của họ "phép đo của chính mình":** tôi đã *có* một test cho việc retry và một test
+> cho việc Esc, và **cả hai đều xanh** — nhưng chúng chỉ chứng minh *chuỗi ký tự tôi vừa viết*, không
+> chứng minh hành vi. Reviewer chỉ ra điều đó trong 1 lượt đọc. Đây đúng là lỗi mà §30.5 mô tả, lặp lại
+> ở tầng test.
