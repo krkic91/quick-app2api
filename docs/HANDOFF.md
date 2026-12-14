@@ -1316,3 +1316,111 @@ quyết định).
 > cho việc Esc, và **cả hai đều xanh** — nhưng chúng chỉ chứng minh *chuỗi ký tự tôi vừa viết*, không
 > chứng minh hành vi. Reviewer chỉ ra điều đó trong 1 lượt đọc. Đây đúng là lỗi mà §30.5 mô tả, lặp lại
 > ở tầng test.
+
+## 34. TỰ ĐỘNG LẤY PHIÊN MỚI — ĐO TRƯỚC, VÀ PHÁT HIỆN: AUTOMATION ĐANG DÙNG SAI `mode`
+
+> Câu hỏi operator đặt ra 2026-12-13: *"tự động lấy phiên mới khi session hết hạn"*.
+> **Chưa sửa một dòng code nào.** Mục này là **khảo cổ log** (đúng việc cả hai reviewer yêu cầu làm trước),
+> và nó lật lại tiền đề của cả hai đề xuất. Nguồn: `~/.quick-app2api/keeper.stdout.log`, **229 sự kiện**
+> JSON, 2026-12-07 → 2026-12-13.
+
+### 34.1 Trạng thái đã có: automation TỒN TẠI, nhưng mù chức năng
+
+| Thành phần | Hiện trạng (đọc code + log) |
+|---|---|
+| Trigger | `keeper` chạy `tick()` mỗi 20 s, hỏi gateway `GET /admin/api/keeper/work` — **reactive**, không timer |
+| Hành động | `runOnce({ mode: 'refresh' })` — **`refresh` bị hardcode** (`src/keeper/server.mjs:736`) |
+| Log | `keeper.auto_refresh {accountId, needs}` — **27 lần** trong log, **27/27 đều `needs: "reauth"`** |
+| Kết quả | `keeper.harvest_failed … reason: SESSION_COOKIE_MISSING` — **30 lần**, và **17 lần nằm ngay sau một `refresh`** |
+| Cú chốt | `server.mjs:732` có guard cố ý: *"An expired AWS sign-in must NOT be 'fixed' with a background window (Neon R10-F)"* ⇒ gặp `needs_login` thì **dừng hẳn**, chờ người |
+
+⇒ Automation hiện tại **không thể** thành công ở đúng ca cần nó: nó gọi `refresh` (harvest headless, chỉ
+đọc lại cookie đang có) cho một account mà cookie **đã mất**. Ví dụ đo được 2026-12-13 với `legend961`:
+`refresh` lúc 16:26 · 16:27 · 16:36 · 16:37 · 16:39 · 16:50 · 17:26 (**7 lần, đều fail**), rồi `seed` 17:30
++ `refresh` 17:39 ⇒ `session_imported` 17:40. **Automation đang tạo ra 17 lỗi vô ích, không phải đang gần đúng.**
+
+### 34.2 `mode` nào thật sự mint được phiên mới (đo, không suy đoán)
+
+| `mode` | Có mint lại được khi cookie mất? | Bằng chứng |
+|---|---|---|
+| `refresh` (headless harvest) | ❌ **KHÔNG** | 17 × `SESSION_COOKIE_MISSING` ngay sau `refresh` |
+| `cdp-clean` (headed + CDP) | ✅ **CÓ — 4/4, và KHÔNG cần người** | `keeper.signin_flow` 4 lần, **cả 4 có `firstIdpAtMs: null`** ⇒ trang Google **chưa bao giờ hiện** ⇒ AWS `autologin=true` tự mint |
+| `seed` (Chrome sạch, không CDP) | ✅ CÓ, kể cả account **không có Google SSO** | `acc_1094cfbec688` (`hasSession false NO_GOOGLE_AUTH_COOKIE`): `seed` 12-13 16:28 → `refresh` 16:29 → `session_imported` cookies 9. Đúng như §29.8: **AWS directory session 30 ngày tự mint, không mật khẩu** |
+
+**Thời gian thật của `cdp-clean`** (từ `signin_flow.totalMs`): **10 973 ms** · **38 203 ms** · **129 058 ms** ·
+**259 220 ms**. Tức **11 s – 4.3 phút**, KHÔNG phải "~10 giây" như mọi tài liệu cũ ghi. Đây là con số làm
+thay đổi bài toán chi phí: phương án "để request fail rồi refresh" không còn rẻ như tưởng.
+
+**Không có code auto-click nào trong repo** — `waitForSignIn()` chỉ poll + ghi `transitions`. Cái làm nên
+"tự động" là `autologin=true` của AWS. Câu "keeper tự bấm luồng Sign in" ở §28.1 #1 là **viết sai**, đã đính
+chính tại đây.
+
+### 34.3 Vì sao các đề xuất cũ sai tiền đề
+
+| Đề xuất | Tiền đề ngầm | Sự thật đo được |
+|---|---|---|
+| Proactive T-10' (§24.3-1, huỷ ở §28.2) | "biết trước sẽ giúp gì đó" | Không giúp gì, vì thứ cần đổi là **`mode`**, không phải **thời điểm** |
+| C — reactive + `cdp-clean` (Neon, vòng 2) | "refresh rẻ, chỉ tốn 1 request" | Đúng hướng, nhưng giá là **11 s–4.3 phút** và **cần mutex** ⇒ 3 account hết hạn cùng lúc = 4–13 phút |
+| D — timer T-15' (Opus, vòng 1) | "phải thêm automation" | Automation **đã có** (27 lần). Thêm timer chỉ nhân bản vòng lặp đang sai `mode` |
+
+### 34.4 Thay đổi tối thiểu đề xuất (CHƯA làm — cần operator mở băng `src/keeper/`)
+
+> ⚠️ **ĐỌC §34.5 TRƯỚC KHI ĐỌC ĐOẠN NÀY.** Đây là **bản nháp vòng 1** của tôi. Opus chỉ ra nó **không**
+> phải "chỉ đổi `mode`" — nó kéo theo 4 state mới (cooldown 12h/account, breaker, stagger, timeout), tức
+> đúng thứ §31.3 cấm. Giữ nguyên tại đây làm dấu vết lập luận, **không** dùng làm kế hoạch thi công.
+> Kế hoạch đúng là bảng 2 bước ở **§34.5**.
+
+**Không thêm timer. Không thêm auto-click. Chỉ đổi `mode` khi có bằng chứng nó sẽ thành công:**
+
+```
+needs === 'reauth'  &&  detectGoogleSession(profile) === true   ⇒   mode: 'cdp-clean'
+                    &&  breaker CLOSED && chưa thử account này trong 12h
+ngược lại (không đọc được / false)                                ⇒   giữ hành vi cũ (dừng, chờ người)
+```
+
+≈10–20 dòng trong `src/keeper/server.mjs` (file **đang đóng băng**). Rào chắn bắt buộc, cả hai reviewer
+đều yêu cầu: **fail-closed** (`=== true`, không nhận `null`); **1 lần thử / account / 12h**; `409 busy`
+**không** tính là lỗi; Chrome mồ côi phải kill cả cây process + dọn `SingletonLock`; timeout cứng ≥300 s
+(vì đo được ca 259 s); mỗi account lệch nhau ≥3 phút; breaker 2 lần fail/24h ⇒ quay về hành vi cũ + banner.
+
+**Vì sao chưa làm:** file đóng băng, và điều kiện mở băng của §31.3 **không thoả** (không phải "mất chức
+năng", mà là "bớt thao tác tay"). Nhưng khác với §31.1 #5 (chỉ để tiết kiệm 2 click), việc này nay có
+**17 lần thất bại đo được** làm bằng chứng ⇒ thuộc đúng loại "có số đo, không phải sở thích".
+
+### 34.5 Vòng 3 review: **cả hai đều nói CHỜ** — và Opus tách đúng thành 2 bước
+
+| # | Reviewer | Verdict | Lý do chính |
+|---|---|---|---|
+| 1 | **Neon** | **CHỜ**, không mở băng | `detectGoogleSession()===true` không bảo đảm autologin chạy; 4/4 mẫu quá ít; lệch 3' **ngắn hơn** thời gian chạy (4.3') ⇒ đè nhau; **vi phạm tinh thần R10-F** (cửa sổ tự bật, không người trông, cướp focus); đề xuất lấy mẫu bằng **script ngoài gọi `cdp-clean`**, không đụng keeper |
+| 2 | **Opus 5.5** | **CHỜ** + tách 2 bước | (a) "Chỉ đổi `mode`" là **nói sai** — đề xuất của tôi kéo theo 4 state mới (cooldown 12h, breaker, stagger, timeout). Việc nhỏ nhất thật sự: **bỏ hẳn `refresh` khi `needs==='reauth'`**; (b) 4 mẫu đều `firstIdpAtMs:null` ⇒ **mẫu bị lệch**, chưa từng đi qua nhánh Google hiện ra; (c) 259 s sát ngưỡng 300 s ⇒ **timeout đang là đoán, p95 chưa biết**; (d) stagger phải thay bằng **hàng đợi tuần tự** |
+
+Hai bên đồng ý ở 3 điểm, và cả 3 đều đúng: **mẫu 4/4 bị lệch** · **timeout 300 s chưa có cơ sở** ·
+**R10-F phải do chủ của nó sửa bằng văn bản**, không thể tự diễn giải "headed nên không phải background".
+
+⇒ **Đề xuất chốt của tôi (ghi lại để phiên sau không mở lại tranh luận):**
+
+| Bước | Nội dung | Rủi ro | Điều kiện |
+|---|---|---|---|
+| **1** | Khi `needs==='reauth'`: **thôi gọi `refresh`** + ghi **shadow log** `{message:'keeper.would_cdp_clean', accountId, detected:true/false/null}` — không thực thi gì | Rất thấp: bỏ đúng 17 lần gọi vô ích **đã đo** | Vẫn cần mở băng hẹp `server.mjs` (1 nhánh). **Chưa làm** |
+| **2** | Tự `cdp-clean` khi `needs==='reauth'` + `detected===true`, **hàng đợi tuần tự**, timeout theo p95 | Cao (cửa sổ headed tự bật) | **≥10/10 mẫu thật** (không tính `seed`), **p95 < 240 s**, **và R10-F được sửa bằng văn bản** |
+
+Bước 1 **không** phải tính năng tự động — nó là **sửa lỗi**: automation hiện gọi một `mode` mà log chứng minh
+là vô ích cho đúng ca nó được gọi (17/30 `SESSION_COOKIE_MISSING` nằm ngay sau `refresh`). Bước 2 mới là
+"tự động lấy phiên mới", và nó **chưa đủ bằng chứng**.
+
+### 34.6 Việc tiếp theo RẺ NHẤT (không sửa code) — operator quyết
+
+1. **Bật 1 dòng để biết tỷ lệ thật:** hiện `signin_flow` chỉ có **4 mẫu**. Cần thêm mẫu để trả lời "autologin
+   có luôn chạy không" — nhưng **không** thể tạo mẫu bằng cách chờ, vì `refresh` fail trước khi tới đó.
+2. **Trả lời câu hỏi của Neon (đo được ngay):** `acc_1094cfbec688` (alphajump, **không** Google SSO) đã
+   mint lại được bằng `seed` **2 lần** (12-10 08:11, 12-13 16:29) ⇒ guard `409 KEEPER_CDP_NEEDS_GOOGLE_SESSION`
+   **không** chặn oan đường `seed`; nó chỉ chặn `cdp-clean`. Không cần sửa guard.
+3. **Nếu operator muốn tự động thật:** mở băng `src/keeper/` cho đúng 1 thay đổi ở §34.4, giữ `detectGoogleSession`
+   fail-closed, và theo dõi `keeper.signin_flow.totalMs` trong 3 ngày. Rollback = trả `mode` về `'refresh'`.
+
+### 34.7 Bài học của chính mục này
+
+Cả hai reviewer (và tôi) đã thiết kế trên một tiền đề **chưa ai kiểm**: "automation chưa có, cần thêm".
+Sự thật: automation có từ lâu, chạy 27 lần, và **sai `mode`** — nên nó không bao giờ thành công. Đúng họ
+"phép đo của chính mình là chỗ sai" lần thứ 11, và lần này **cả ba bên cùng sai** vì cùng đọc tài liệu thay
+vì đọc log. Chi phí để biết sự thật: **1 lệnh đọc `keeper.stdout.log`**, không sửa code, không mở băng.
