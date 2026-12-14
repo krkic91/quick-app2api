@@ -22,12 +22,12 @@
 | Protocol AWS Quick | EventStream + CBOR + JSON, verify CRC |
 | OpenAI API | `/v1/chat/completions` (stream + non-stream), `/v1/responses`, `/v1/models` |
 | MCP | `POST /mcp` (3 tool: `ask_quick`, `quick_research`, `quick_quota`) + stdio bridge |
-| Model → tier | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→alias `quick-pro`. Đo thật: 3 tier = **sonnet / opus** và `fast`=haiku **không có đường qua API** (§27.6, §29.9) |
+| Model → tier | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→alias `quick-pro`. Đo thật: 3 tier = **sonnet / opus** và `fast`=haiku **không có đường qua API** (§27.6, §29.9). **2026-12-14: cả 4 account = `plus`** (`source: official`, đo qua quota API) |
 | Session | Cookie `aws-ds-access-token`, **TTL đúng 12.0h**. `sessionExpiresAt` persist trong vault + hiện ở trang Sessions |
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
 | Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive` |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** trước khi phiên chết + **p99 latency**. Overview: badge đếm phiên sắp/đã hết hạn |
-| Log/Test | `npm test` **312/312** (18–19 s) · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED |
+| Log/Test | `npm test` **312/312** (18–19 s, có `--test-timeout=120000`: test treo ⇒ fail ngay, không đứng im) · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced** (B3, đóng 2026-12-14) |
 
 ### A.2 Máy này (đo 2026-12-14 14:34Z)
@@ -40,7 +40,7 @@ accounts  : 4 · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng �
             acc_1094cfbec688 (alphajump)  → còn ~5.5h · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
             acc_28bb7386cd64 (ai.usage)   → còn ~5.5h · có Google SSO
             acc_dc68f3bce1c7 (hn96)       → còn ~6.0h · có Google SSO
-git       : origin = github.com/krkic91/quick-app2api · main · feat/fallback-UI đã push (`c26dfe2`, 0 commit chờ)
+git       : origin = github.com/krkic91/quick-app2api · main · đã push (0 commit chờ)
 test      : 312/312 · lint 79 file · 20 lần chạy liên tiếp: 0 retry / 0 fail (B6) · flake không tái hiện
 ```
 
@@ -80,9 +80,9 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 | # | Việc | Ai | Điều kiện xong |
 |---|---|---|---|
-| **B2** | **Login lại `acc_d7623d5b9cd7`** (legend961) — phiên hết hạn 05:30Z, vẫn chưa login | operator | `npm run login -- --status` báo còn ~12h cho account đó |
+| **B2** | **Login lại `acc_d7623d5b9cd7`** (legend961) — phiên WS hết hạn 05:30Z. Lưu ý đo được 2026-12-14: **quota API vẫn trả lời** cho account này (tier đọc được = `plus`) nhưng `workingSessionId`/WS đã chết ⇒ routing vẫn phải login | operator | `npm run login -- --status` báo còn ~12h cho account đó |
 | **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 4 phiên hết hạn trong ~32 phút (20:17Z · 20:18Z · 20:49Z), nên "cả pool trong skew" là ca thật; **B3 giờ đếm được số lần** nó xảy ra | operator | hạn các phiên rải đều trong ngày |
-| **B5** | **Verify tier `legend961` / `hn96`** — vẫn `tier: unknown`, mọi `modelStates` `unverified` (§29.8) | operator | Admin → Models → test (cần `GATEWAY_ADMIN_PASSWORD`) |
+| **B5** | **`modelStates` cần `QUICK_MODEL_MAP`** — tier **đã xong** (cả 4 = `plus`). Còn `unverified` vì thiếu map: turn test thật trả `us.anthropic.claude-sonnet-5-5` ≠ `quick-standard` ⇒ `markModelVerified` không chạy. **1 dòng env, không sửa code** (§29.2) | operator | `.env` có `QUICK_MODEL_MAP` (giá trị ở **D**) + restart ⇒ Admin → Models hiện `verified` |
 | **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: ≥10/10 mẫu thật, p95 < 240 s, R10-F sửa bằng văn bản |
 | **B10** | **Restart gateway** để nạp `sessionFallback` — process đang chạy được boot **trước** đợt này nên chưa có field: panel ghi `guard: unchanged.` và "No fallback since boot" (đọc phòng thủ, không vỡ) | operator | sau restart: Settings → Advanced có panel **Session-expiry fallback** |
 | B9 | `npm run test:extensions` chỉ kiểm *entry file tồn tại*, **không chạy** extension (§29.7) | tuỳ chọn | — |
@@ -116,8 +116,9 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 | Việc | Kết quả | Bằng chứng |
 |---|---|---|
-| **B3** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics`; panel **Session-expiry fallback** ở Settings → Advanced (bảng picks/account + đọc phòng thủ khi gateway cũ chưa có field); `export-diagnostics` **giữ con số, bỏ map `accountId`** | `test/unit/s34-fallback-diagnostics.test.mjs` — 3 ca: shape trước fallback · wiring sau một fallback thật · UI/export split |
-| **B6** | **20 lần chạy liên tiếp**: exit 0, `fail 0`, **0 dòng `fetchLoopback retried`**. `--test-concurrency` 4 vs 8 không khác nhau (~20 s cả hai) ⇒ không phải nghẽn song song. `TIME_WAIT` leo tới **~1360 rồi phẳng** (≪ 16384 port) ⇒ kiệt port không phải cơ chế. Hiện tượng **không tái hiện**; nguyên nhân OS vẫn chưa giải thích được, nhưng điều kiện "retried=0 trong ~20 lần" đã đạt | 20 log `/tmp/b6-run-1..20.log` của phiên này |
+| **B3** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics`; panel **Session-expiry fallback** ở Settings → Advanced (bảng picks/account + đọc phòng thủ khi gateway cũ chưa có field); `export-diagnostics` **giữ con số, bỏ map `accountId`** | `test/unit/s34-fallback-diagnostics.test.mjs` — 3 ca: shape trước fallback · wiring sau một fallback thật · UI/export split · harness `ui:smoke` giờ assert **panel trên trang** (empty state *hoặc* picks table) + **payload** (giữ `events`, bỏ `byAccount`); mutation đã thử: gỡ panel ⇒ FAIL, export kèm map ⇒ FAIL |
+| **B5** | **tier: đo xong, cả 4 account = `plus`** qua `POST /admin/api/accounts/:id/quota-refresh` (`source: official`) — kể cả `legend961` dù phiên WS đã chết, tức cookie còn dùng được cho quota API. **`modelStates` vẫn `unverified`**: 1 turn test thật (`Reply with OK`) trên `hn96` trả 200 nhưng ghi `lastResolvedModelId: us.anthropic.claude-sonnet-5-5` mà state không đổi, vì `markModelVerified` chỉ chạy khi `resolvedModel === attributedModel` (`quick-provider.mjs:519`) và `attributedModel` mặc định = `quick-standard`. Không phải bug chặn: cổng `quick-pro` (`minTier: plus`) nay đã thoả bằng tier thật, và relaxed mode không từ chối turn. **Fix = env, không sửa code (§29.2)**: `QUICK_MODEL_MAP='{"us.anthropic.claude-sonnet-5-5":"quick-standard","us.anthropic.claude-opus-5-5":"quick-pro"}'` trong `.env` (server đọc `<cwd>/.env` lúc boot) rồi restart | Admin → Models hiện `verified`; lưu ý `alphajump` được phục vụ **opus** cho `quick-standard` nên account đó sẽ *không* verify — đó là số đúng, không phải lỗi |
+| **B6** | **20 lần chạy liên tiếp**: exit 0, `fail 0`, **0 dòng `fetchLoopback retried`**. `--test-concurrency` 4 vs 8 không khác nhau (~20 s cả hai) ⇒ không phải nghẽn song song. `TIME_WAIT` leo tới **~1360 rồi phẳng** (≪ 16384 port) ⇒ kiệt port không phải cơ chế. Hiện tượng **không tái hiện**; nguyên nhân OS vẫn chưa giải thích được, nhưng điều kiện "retried=0 trong ~20 lần" đã đạt. **Thêm 1 hiện tượng mới, đo được 1 lần**: chạy cả suite thì **treo >5 phút** (không phải `ETIMEDOUT`, chỉ in 59 dòng rồi đứng), hai lần chạy sau lại xanh — chưa đủ 2 lần để mở lại code theo §29.2-1. Giảm thiệt hại: `npm test` nay có **`--test-timeout=120000`** (mutation đã thử: test treo ⇒ `cancelled 1`, exit 1 ngay, thay vì đứng im). Lưu ý phạm vi: timeout chỉ bắt test treo **trong thân test**, không bắt treo ở teardown của file | 20 log `/tmp/b6-run-1..20.log` của phiên này |
 | **B1 · B8** | gateway `/health` 200 + boot log có `TTL journal writes disabled`; keeper 18993 trả 401 (đang chạy). `origin/main` = `66953b1`, 0 commit chưa push trước đợt này | — |
 
 Bằng chứng cuối đợt này: `npm test` **312/312** · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED (export vẫn 15 key) · `/admin/api/diagnostics` của process CŨ trả `sessionFallback: undefined` (đúng: cần restart, B10).

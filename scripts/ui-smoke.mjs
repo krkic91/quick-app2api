@@ -421,7 +421,39 @@ async function checkInteractions(page) {
     // The assertion worth having twice: a debug bundle must not carry credentials (§33.4).
     const leak = ['cookie', 'wsUrl', 'accessToken', 'mbtc', 'apiKey'].filter((needle) => exportResult.text.includes(needle));
     if (leak.length) fail('settings · export-diagnostics', `payload mentions ${leak.join(', ')}`);
+
+    // HANDOFF B3 — the bundle must keep the fallback COUNT and drop the accountId map. This is the
+    // behavioural half of the pin in `test/unit/s34-fallback-diagnostics.test.mjs`: that test reads the
+    // shipped source, this one reads the JSON the browser actually produced.
+    try {
+      const fallback = JSON.parse(exportResult.text).diagnostics?.sessionFallback;
+      if (!fallback) fail('settings · export-diagnostics', 'the bundle dropped sessionFallback entirely');
+      else if (!('events' in fallback) || 'byAccount' in fallback) {
+        fail('settings · export-diagnostics', 'the bundle must keep `events` and drop `byAccount` (accountId = operator identity)');
+      } else pass('settings · export-diagnostics', `sessionFallback exported as counts (events=${fallback.events}, skew=${fallback.skewMinutes}m)`);
+    } catch { /* the JSON parse failure above already reported it */ }
   }
+
+  /**
+   * HANDOFF B3 — the fallback counter must be ON THE PAGE, not just in the payload. Two shapes are
+   * correct and both are accepted: the empty state (no fallback since boot — the normal case) and the
+   * picks table (the state the whole panel exists for). Only the panel and its headline are required,
+   * because a panel that silently stops rendering is exactly the regression this harness is for.
+   */
+  const fallbackPanel = await page.evaluate(`
+    const panel = [...document.querySelectorAll('section.panel')]
+      .find((p) => (p.querySelector('h2')?.textContent ?? '').includes('Session-expiry fallback'));
+    if (!panel) return { state: 'missing' };
+    return {
+      state: 'ok',
+      sub: panel.querySelector('.panel-head p')?.textContent ?? '',
+      shape: panel.querySelector('table') ? 'picks table' : panel.querySelector('.empty') ? 'empty state' : 'nothing',
+    };
+  `);
+  if (fallbackPanel.state !== 'ok') fail('settings · session-fallback panel', 'the B3 panel is not on Settings');
+  else if (!/fallback|skew/i.test(fallbackPanel.sub)) fail('settings · session-fallback panel', `headline says "${fallbackPanel.sub}"`);
+  else if (fallbackPanel.shape === 'nothing') fail('settings · session-fallback panel', 'the panel body is empty (neither a picks table nor an empty state)');
+  else pass('settings · session-fallback panel', `${fallbackPanel.shape} · "${fallbackPanel.sub}"`);
 
   // Models holds the single canonical Client setup after the merge (plan step 6).
   await visitRoute(page, 'models');

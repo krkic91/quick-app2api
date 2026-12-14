@@ -19,7 +19,7 @@
     "lint": "node scripts/check-syntax.mjs && node scripts/check-dead-imports.mjs",
     "lint:syntax": "node scripts/check-syntax.mjs",
     "lint:imports": "node scripts/check-dead-imports.mjs",
-    "test": "node --import ./scripts/offline-contract-network-guard.mjs --test \"test/**/*.test.mjs\"",
+    "test": "node --import ./scripts/offline-contract-network-guard.mjs --test --test-timeout=120000 \"test/**/*.test.mjs\"",
     "test:extensions": "node scripts/check-extensions.mjs",
     "test:prerelease": "npm run lint && npm test && npm run test:extensions",
     "phase0:har": "node scripts/har-sanitize.mjs",
