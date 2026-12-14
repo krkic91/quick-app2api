@@ -201,7 +201,55 @@ export function createAccountRecord(accountId, opts = {}) {
   };
 }
 
-export function isAccountEligible(record, { model = 'quick-standard', allowlist = null } = {}) {
+/**
+ * HANDOFF §34.9 (A) — how close to expiry an account stops receiving NEW requests.
+ *
+ * Measured reality behind the number: `sessionExpiresAt` is the death time of `aws-ds-access-token`
+ * (12.0 h, measured on 4 profiles, §25.4). Before this guard the gateway only learned a session was
+ * dead *after* AWS answered 302/401, so a turn was spent discovering it — reproduced twice on
+ * 2026-12-13 with `UPSTREAM_SESSION_EXPIRED` while the pool still listed the account as `signed_in`.
+ *
+ * The skew is NOT a guess dressed as a p99: the real p99 of a live turn is not measurable from the
+ * artifacts on this machine (the request journal is in-memory behind admin auth, the gateway log only
+ * has boot lines), so 15 minutes is stated as a BOUND — 3.5 % of a 12 h TTL, large enough to cover a
+ * multi-minute streaming turn, small enough that it costs nothing. `QUICK_SESSION_SKEW_MS` overrides
+ * it, and the Sessions page now prints the measured p99 latency next to the warning so the next
+ * session can retune it with data instead of opinion.
+ */
+export const DEFAULT_SESSION_SKEW_MS = 15 * 60_000;
+
+/** Read once at load; a bad value must not silently become 0 (that would disable the guard). */
+export const SESSION_SKEW_MS = (() => {
+  const raw = process.env.QUICK_SESSION_SKEW_MS;
+  if (raw === undefined || String(raw).trim() === '') return DEFAULT_SESSION_SKEW_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_SESSION_SKEW_MS;
+})();
+
+/**
+ * SOFT skip — "do not hand this account a new request", never a state change.
+ *
+ * Two independent reviews (§34.9) killed the first version of this idea, which flipped
+ * `authState = 'reauth_required'` from metadata: a skewed clock or a stale `sessionExpiresAt` would
+ * then lock a perfectly live account, and the only way back would be another harvest. So this stays a
+ * routing decision and `reauth_required` keeps exactly one author — what AWS actually answered.
+ *
+ * `null`/`NaN`/`0` = unknown ⇒ never skip. Refusing to route on a number we do not have would turn
+ * "we don't know" into "you cannot work", which is the worse of the two failures.
+ */
+export function isSessionExpiringSoon(record, { now = Date.now(), skewMs = SESSION_SKEW_MS } = {}) {
+  if (!Number.isFinite(skewMs) || skewMs < 0) return false;
+  const expiresAt = Number(record?.credentials?.sessionExpiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return false;
+  return expiresAt - now <= skewMs;
+}
+
+export function isAccountEligible(record, {
+  model = 'quick-standard',
+  allowlist = null,
+  now = Date.now(),
+  sessionSkewMs = SESSION_SKEW_MS,
+} = {}) {
   if (!record) return false;
   if (allowlist && !allowlist.has(record.accountId)) return false;
   if (record.adminState !== 'enabled') return false;
@@ -210,6 +258,11 @@ export function isAccountEligible(record, { model = 'quick-standard', allowlist 
   // it would burn retries instead of failing over. Boot hydration and the import path own the
   // transition back to `signed_in`.
   if (record.authState === 'reauth_required') return false;
+  // §34.9 (A): a session we KNOW is about to die must not be handed a new request. Soft skip only —
+  // no state, no marker, so the account returns to service by itself as soon as the next harvest
+  // pushes a later `sessionExpiresAt`. Checked PER REQUEST, not at boot: a gateway that runs across
+  // the 12 h mark would otherwise keep routing to an account whose RAM state went stale.
+  if (isSessionExpiringSoon(record, { now, skewMs: sessionSkewMs })) return false;
   // In live mode an account is only routable when it has BOTH halves of the browser session
   // (sealed cookie + wsUrl). Otherwise traffic would land on an account whose every turn fails
   // with a non-retryable 400 instead of failing over (review R2, finding C).
@@ -277,7 +330,11 @@ export function serializeCredentials(accountsMap, apiKeys = []) {
     // SessionVault is the single source of truth and the plaintext must never reach disk.
     // `wsUrl` carries the short-lived `mbtc` bearer token, so it is sealed in the SessionVault
     // next to the cookie and must never be written to credentials.json.
-    const { cookieHeader, cookie, csrfToken, wsUrl, liveRequired, ...safe } = record.credentials ?? {};
+    // `sessionExpiresAt` is in this list for a different reason than the secrets: it is metadata, but
+    // the SessionVault is its single source of truth (§25.4) and a second persisted copy could drift
+    // out of step with the jar-derived value. Keeping it out means `credentials.json` is byte-identical
+    // to before this change, and routing reads the mirrored RAM value that hydration/import write.
+    const { cookieHeader, cookie, csrfToken, wsUrl, liveRequired, sessionExpiresAt, ...safe } = record.credentials ?? {};
     credentials[record.accountId] = {
       ...safe,
       accountId: record.accountId,

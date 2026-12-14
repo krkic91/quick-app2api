@@ -336,6 +336,9 @@ export function createGatewayServer({
         cookieHeader: sealed?.cookieHeader ?? cookieHeader,
         ...(sealed?.csrfToken ? { csrfToken: sealed.csrfToken } : {}),
         ...(sealed?.wsUrl ? { wsUrl: sealed.wsUrl } : {}),
+        // §34.9 (A): RAM mirror of the vault's `sessionExpiresAt`, so the routing predicate can skip an
+        // account whose cookie is about to die. Memory only — `serializeCredentials()` excludes it.
+        sessionExpiresAt: described.sessionExpiresAt ?? null,
       };
       record.authState = 'signed_in';
       await accounts.persist();
@@ -1754,6 +1757,13 @@ export async function hydrateStoredSessions({ sessionVault, accounts }) {
       if (entry.csrfToken) record.credentials.csrfToken = entry.csrfToken;
       if (entry.wsUrl) record.credentials.wsUrl = entry.wsUrl;
       record.credentials.cookieSession = true;
+      // §34.9 (A): carry the vault's expiry into RAM. Deliberately NOT a decision here — the account is
+      // still hydrated and stays `signed_in`; the per-request predicate decides whether to route to it.
+      // Two reviews killed the earlier version of this idea (flip `authState` at boot): metadata must
+      // never be able to lock a live account, and a boot-only check misses the 12 h crossing.
+      record.credentials.sessionExpiresAt = Number.isFinite(Number(entry.sessionExpiresAt))
+        ? Number(entry.sessionExpiresAt)
+        : null;
       if (record.authState === 'reauth_required') {
         record.authState = 'signed_in';
         record.credentials.lastAuthErrorCode = null;
