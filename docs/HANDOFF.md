@@ -1424,3 +1424,46 @@ Cả hai reviewer (và tôi) đã thiết kế trên một tiền đề **chưa 
 Sự thật: automation có từ lâu, chạy 27 lần, và **sai `mode`** — nên nó không bao giờ thành công. Đúng họ
 "phép đo của chính mình là chỗ sai" lần thứ 11, và lần này **cả ba bên cùng sai** vì cùng đọc tài liệu thay
 vì đọc log. Chi phí để biết sự thật: **1 lệnh đọc `keeper.stdout.log`**, không sửa code, không mở băng.
+
+### 34.8 Đối chiếu `gemini-app2api` — operator hỏi đúng, và câu trả lời ngược lại kỳ vọng
+
+> Operator: *"về việc SSO chết sao không tham khảo `gemini-app2api`?"* Đã đọc source repo anh em
+> (`../gemini-app2api`, v1.14.3, cùng máy). **Kết luận: nó không cho ta cơ chế nào để copy, nhưng nó cho
+> ta 3 nguyên tắc, và nó là bằng chứng mạnh nhất để KHÔNG tự mở browser.**
+
+| | `gemini-app2api` | `quick-app2api` |
+|---|---|---|
+| Cơ chế | Google **OAuth + PKCE**, có **`refresh_token`** | **session cookie** `aws-ds-access-token`, TTL 12.0h, **không refresh token** |
+| Gia hạn | `accounts.mjs:740`: `expiresAt > Date.now() + 60_000` ⇒ **lazy lúc sắp dùng**, skew **60 s**, **single-flight** gộp request đồng thời, **KHÔNG timer** | `refresh` = harvest headless, **không mint được** (0/17 đo) |
+| Token chết | `ACCOUNT_LOGIN_REQUIRED` (401) ⇒ **người** chạy `npm run login` (`cli-login.mjs` **dual-mode**: gateway đang chạy *hoặc* đã tắt, không nhân đôi logic OAuth) | `needs_login` ⇒ người bấm "Đăng nhập (Chrome)", hoặc `npm run live:bind` |
+| Browser lúc chạy | **KHÔNG có** — runtime `dependencies: {}`; `@playwright/test` chỉ là devDependency cho `test/browser/*` | Có (keeper) — và đó chính là nguồn rủi ro |
+| Giảm đau | **xoay account + failover** (round-robin, sticky, commit boundary khi stream), `quota-failover`, throttle refresh 30 s | pool failover có, nhưng 4 account chết **cùng pha** (~12h) |
+| Recovery | `automatic-recovery.mjs` = recovery **trong 1 lượt request** (tool JSON, empty response, transport) — **không** phải session | — |
+
+**Không copy được:** cơ chế. Khác bản chất — AWS Quick **không cấp refresh token** cho web app. Đây là
+ràng buộc của upstream, không phải của code ta.
+
+**Copy được (3 nguyên tắc):**
+1. **Lazy + skew + single-flight**, không timer. Directly kills phương án D (timer T-15') — theo đúng cách
+   repo trưởng thành hơn đang làm.
+2. **Khi không renew được thì "tránh", không "chữa"**: hạ ưu tiên account sắp hết hạn + cảnh báo sớm, thay
+   vì tự mở browser. ⚠️ **Giới hạn (Neon vòng 4):** chỉ có tác dụng khi pool **lệch pha** hết hạn; nếu 4
+   account chết đồng loạt thì "tránh" chỉ biến **401 thành cạn pool**. Và §28.4 **cấm** đổi
+   `stats().expired`/`hydrate()` ⇒ chỉ được là **scoring/cảnh báo**, không đụng nhánh auth.
+3. **Fallback là 1 lệnh CLI**, không phải bấm UI. quick **đã có** `npm run live:bind` / `live:import`;
+   việc còn lại (nếu muốn) là một wrapper `login` kiểu gemini — **chỉ đáng làm nếu dùng lại logic sẵn có**,
+   không viết lại luồng auth.
+
+**Neon vòng 4:** bác bỏ cách tôi dùng so sánh này ở điểm (a) — *"gemini dừng ở `npm run login` vì nó **có**
+refresh token nên không **cần** auto-browser, không phải vì nó chứng minh auto-browser là sai"* ⇒ mang nó
+làm bằng chứng chính là **ngụy biện so sánh**. Lý do đúng để bác auto-browser nằm ở số đo của chính quick
+(0/17, 11 s–259 s, R10-F). Verdict giữ **CHỜ**, nhưng tách riêng 2 việc **làm ngay**: sửa bug automation
+gọi sai `mode`, và cảnh báo theo `sessionExpiresAt`.
+
+> 🎯 **Opus 5.5 KHÔNG trả lời được vòng 4 — vì chính phiên quick đã hết hạn.** Hai lần gọi liên tiếp trả
+> `UPSTREAM_SESSION_EXPIRED`: *"Upstream redirected the wsproxy upgrade to sign-in: the browser session
+> expired — refresh with `npm run live:bind -- --account <id>`"*. Đo pool lúc đó (`quick_quota`):
+> `totalAccounts 4 · signedInAccounts 2 · reauthRequiredAccounts 2 · verifiedDefaultModelAccounts 0`.
+> Đây là **bằng chứng sống** cho toàn bộ §34: session 12h **đã chết**, đúng lúc ta đang bàn cách tự động
+> lấy phiên mới, và thứ cứu được là **một lệnh CLI mà thông báo lỗi đã in ra sẵn**. Đồng thời nó cho thấy
+> "tránh" (nguyên tắc 2) **không đủ**: 2/4 account chết ⇒ failover không cứu được request.
