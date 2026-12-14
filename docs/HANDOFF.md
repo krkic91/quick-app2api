@@ -1467,3 +1467,43 @@ gọi sai `mode`, và cảnh báo theo `sessionExpiresAt`.
 > Đây là **bằng chứng sống** cho toàn bộ §34: session 12h **đã chết**, đúng lúc ta đang bàn cách tự động
 > lấy phiên mới, và thứ cứu được là **một lệnh CLI mà thông báo lỗi đã in ra sẵn**. Đồng thời nó cho thấy
 > "tránh" (nguyên tắc 2) **không đủ**: 2/4 account chết ⇒ failover không cứu được request.
+
+### 34.9 Vòng 5 — biểu quyết: **cả hai chọn A**, và cả hai bác bản nháp của tôi
+
+| | Neon | Opus 5.5 |
+|---|---|---|
+| Chọn | **A + B**, loại C | **A** trước, **B** sau ("B là phục hồi, không phải phòng ngừa"), **không** C khi R10-F chưa sửa |
+| Nếu chỉ 1 | **A** | **A** |
+| Vì sao loại C | 11–259 s, R10-F chưa chốt | 11–259 s quá chậm để nằm trên đường request |
+
+**Cả hai cùng bác đúng một chỗ trong đề xuất của tôi**, và đây là lỗi thật:
+> Tôi đề nghị đặt guard ở `hydrateStoredSessions()` (boot + re-hydrate). **Không đủ**: gateway chạy liên tục
+> qua mốc 12h vẫn định tuyến vào account vừa hết hạn **trong RAM** — chỉ dời thời điểm, không vá lỗ. Phải
+> kiểm **mỗi request**.
+
+**Sửa theo đúng cả hai (đây là bản để thi công, KHÁC §34.9-nháp ở trên):**
+
+1. **Soft-skip, KHÔNG ghi `authState`.** Chỉ *né chọn* account sắp hết hạn; `reauth_required` vẫn chỉ được
+   gán khi AWS thật sự trả 302/401 (`accounts.mjs:348`). Lý do (Neon): gán cứng từ metadata ⇒ tự khoá một
+   account còn sống nếu đồng hồ máy lệch hoặc `sessionExpiresAt` cũ.
+2. **Hàm thuần, `now` tiêm vào:** `isSessionExpiringSoon(record, now)` trong `src/gateway/state.mjs`,
+   gọi từ `isAccountEligible()` — không đụng hot path khác, **0 dòng** trong `pool.mjs` (đang đóng băng).
+3. **`sessionExpiresAt` phải có trên record.** Hiện nó chỉ nằm trong vault (`session-capture.mjs:397`) ⇒ cần
+   mirror sang `record.credentials.sessionExpiresAt` ở đúng 2 chỗ đã ghi session (hydrate + import/keeper
+   push), ~4 dòng. **Không** đổi `hydrate()`.
+4. **Fallback khi mọi account đều sắp hết hạn:** đừng chọn ngẫu nhiên. Rẻ nhất là để rơi vào nhánh `abort`
+   đã có (`pool.mjs:174 no_eligible_accounts_available`) — **0 dòng** trong `pool.mjs`, đổi lại là reason
+   chưa đặc hiệu (`ALL_SESSIONS_EXPIRING` sẽ cần sửa `pool.mjs` ⇒ để sau).
+5. **Skew phải đo, không cảm tính.** Opus: *"lấy p99 thời lượng một turn live từ log rồi cộng biên"*. Repo
+   đã có `request-journal` (metadata-only) ⇒ lấy p99 từ đó, không bịa 5 phút.
+6. **Giới hạn phải nói rõ:** kiểm ở **đầu request** không cứu được stream đã chạy qua mốc hết hạn. Soft-skip
+   chỉ giảm xác suất, không loại trừ.
+
+**Mutation test bắt buộc (Opus đòi 7 case, không phải 2):** biên `= now + skew` và `± 1 ms` ·
+`sessionExpiresAt` `null`/`NaN` ⇒ **không** skip · mọi account đều sắp hết hạn ⇒ nhánh fallback đúng ·
+soft-skip **không** đổi `authState` · 302/401 vẫn khoá cứng · cảnh báo `min < 60'` đúng ngưỡng.
+Và mutation phải **làm đỏ** test khi: đổi `<=` thành `<`, bỏ lời gọi trong `isAccountEligible`, bỏ nhánh null.
+
+> **Bài học lần thứ 12:** đề xuất "6 dòng ở hydration" của tôi nghe rất gọn và **sai** — nó chỉ dời lỗi từ
+> boot sang "12h sau, trong RAM". Cả hai reviewer độc lập chỉ ra cùng một chỗ trong một lượt đọc. Một lần
+> nữa: **thứ tôi tự tin nhất là chỗ chưa được đo.**
