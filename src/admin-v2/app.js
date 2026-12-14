@@ -800,6 +800,62 @@ function overviewPage() {
   ];
 }
 
+/**
+ * §34.9 (A) — the warning half of the change. The routing half (soft-skip in `isAccountEligible`) stops
+ * a new request from landing on a session that is about to die; this makes the same fact visible BEFORE
+ * it happens, so the operator can renew at a moment of their choosing instead of at 401.
+ *
+ * Why 60 minutes and not the 15-minute routing skew: they answer different questions. The skew asks
+ * "is it already too late to start a turn?", the warning asks "do I have time to do something about
+ * it?". Same number for both would either nag or arrive too late.
+ *
+ * The p99 line exists because the skew is a documented BOUND, not a measurement: the request journal is
+ * in memory behind admin auth, so nobody could measure a real turn duration while writing §34.9. Once
+ * this page has run for a while, the number on screen decides whether 15 minutes is right.
+ */
+const SESSION_WARNING_WINDOW_MS = 60 * 60_000;
+
+function latencyP99() {
+  // The journal endpoint returns `entries` (+ `snapshot()` fields), never `requests` — reading the
+  // wrong key here would silently produce "no samples" forever, which is how §33's counts.requests
+  // shipped as permanently null. Asserted by a test now.
+  const samples = (S.requests?.entries ?? [])
+    .map((row) => Number(row?.latencyMs))
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((a, b) => a - b);
+  if (samples.length === 0) return null;
+  // Nearest-rank on the visible sample, not an interpolation: with a few dozen rows a made-up
+  // percentile is worse than "the slowest one we actually saw".
+  return samples[Math.min(samples.length - 1, Math.ceil(samples.length * 0.99) - 1)];
+}
+
+function sessionExpiryWarning() {
+  const now = Date.now();
+  const soon = (S.sessions?.sessions ?? [])
+    .filter((entry) => Number.isFinite(Number(entry.sessionExpiresAt)))
+    .map((entry) => ({ entry, expiresAt: Number(entry.sessionExpiresAt) }))
+    .filter(({ expiresAt }) => expiresAt - now <= SESSION_WARNING_WINDOW_MS)
+    .sort((a, b) => a.expiresAt - b.expiresAt);
+  const p99 = latencyP99();
+  const p99Text = p99 === null ? 'chưa có mẫu request' : `${num(p99)} ms`;
+  if (soon.length === 0) return null;
+  const dead = soon.filter(({ expiresAt }) => expiresAt - now <= 0);
+  const next = soon[0];
+  return notice(
+    [
+      dead.length
+        ? `${dead.length} phiên ĐÃ hết hạn: ${dead.map(({ entry }) => entry.label || entry.accountId).join(', ')}. `
+        : '',
+      `Sẽ hết hạn trong ≤ 60 phút: ${soon.map(({ entry, expiresAt }) => `${entry.label || entry.accountId} (${date(expiresAt)})`).join(' · ')}.`,
+      ` Gateway đã ngừng dùng account sắp hết hạn (skew 15 phút), nên sẽ failover trước khi turn lỗi.`,
+      ` p99 latency 1 turn: ${p99Text} — dùng số này để chỉnh QUICK_SESSION_SKEW_MS nếu cần.`,
+      ` Làm mới: npm run live:bind -- --account <id>.`,
+    ].join(''),
+    next.expiresAt - now <= 0 ? 'rose' : 'amber',
+    { id: 'session-expiry-warning', role: 'status' },
+  );
+}
+
 function sessionsPage() {
   const data = S.sessions;
   if (!data) return [panel('Sessions', null, body(el('p', { class: 'muted small' }, 'Session vault is unavailable — start the gateway with GATEWAY_DATA_DIR.')))];
@@ -838,6 +894,7 @@ function sessionsPage() {
   });
 
   return [
+    sessionExpiryWarning(),
     panel('Browser sessions', 'Cookie and wsUrl are sealed together (AES-256-GCM) — only names and timestamps are shown.',
       el('div', { class: 'form-stack' },
         body(el('p', { class: 'help' },
@@ -2143,7 +2200,7 @@ function diagnosticCounts() {
     accounts: S.accounts?.length ?? null,
     keys: S.keys?.length ?? null,
     sessions: S.sessions?.sessions?.length ?? null,
-    requests: S.requests?.requests?.length ?? null,
+    requests: S.requests?.size ?? S.requests?.entries?.length ?? null,
   };
 }
 
