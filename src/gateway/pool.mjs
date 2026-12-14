@@ -1,4 +1,44 @@
-import { isAccountEligible } from './state.mjs';
+import { isAccountEligible, SESSION_SKEW_MS } from './state.mjs';
+
+/**
+ * §34.14 — how often the session-expiry fallback had to be used.
+ *
+ * Two reviews asked for this instead of a log line: a warning alone tells you *that* it happened, a
+ * counter tells you *how often*, which is the number that decides whether the 15-minute skew or the
+ * harvest schedule needs to change. Exported rather than written straight to `console` so a test can
+ * assert it, and so surfacing it in the Admin UI later is a one-line read (HANDOFF §34.15).
+ */
+export const sessionFallbackStats = { events: 0, byAccount: Object.create(null) };
+
+/**
+ * One warning per `accountId:expiresAt`, not per request and not one global boolean.
+ *
+ * The key includes the expiry on purpose: a boolean would go silent forever after the first event, and
+ * an unbounded Set would grow for the life of the process. When the set gets large, entries whose
+ * session has since expired are dropped — they can never match again.
+ */
+const warnedFallbacks = new Map();
+
+function warnSessionFallback(record, expiresAt, now) {
+  const key = `${record.accountId}:${expiresAt}`;
+  if (warnedFallbacks.has(key)) return;
+  if (warnedFallbacks.size >= 64) {
+    for (const [existing, at] of warnedFallbacks) if (at <= now) warnedFallbacks.delete(existing);
+  }
+  warnedFallbacks.set(key, expiresAt);
+  console.warn(
+    `[quick-app2api] every eligible account is inside the ${Math.round(SESSION_SKEW_MS / 60000)}-minute `
+    + `session skew — trying ${record.accountId} (session expires in ${Math.round((expiresAt - now) / 60000)} min) `
+    + 'instead of refusing the request. Renew with `npm run live:bind -- --account <id>`.'
+  );
+}
+
+/** Test seam: the debounce must be resettable, otherwise one test poisons the next. */
+export function resetSessionFallbackState() {
+  warnedFallbacks.clear();
+  sessionFallbackStats.events = 0;
+  sessionFallbackStats.byAccount = Object.create(null);
+}
 
 /**
  * Bounded LRU + TTL map for sticky session affinity (prevents unbounded OOM).
@@ -157,7 +197,8 @@ export function planRetry({
     : null;
   const preferDifferentProxy = lastError?.category === 'waf_challenge' && lastProxyUrl !== null;
 
-  const eligible = candidates
+  // `let`, because the §34.14 fallback pass below may replace it (with the same predicate, skew removed).
+  let eligible = candidates
     .filter((c) => !attemptedAccounts.has(c.accountId) && isAccountEligible(c, { model, allowlist }))
     .sort((a, b) => {
       if (preferDifferentProxy) {
@@ -172,7 +213,33 @@ export function planRetry({
     });
 
   if (eligible.length === 0) {
-    return { action: 'abort', reason: 'no_eligible_accounts_available' };
+    /**
+     * §34.14 — the session-expiry skew must not create a NEW outage window.
+     *
+     * Before §34.9, an account whose cookie was about to die was still ATTEMPTED: it either served, or
+     * AWS answered 302 and the pool failed over to a healthier account. Skipping it outright turned
+     * "try and probably succeed" into "refuse with 503", and the measured harvest pattern (three of four
+     * sessions expiring within 26 minutes) makes the all-in-the-skew case real, not theoretical.
+     *
+     * So: second pass with THE SAME predicate and only the skew removed (`sessionSkewMs: 0` keeps
+     * "expired ⇒ never", and every other rule — reauth_required, wsUrl, concurrency, tier — still
+     * applies). That is what makes this safe: it cannot resurrect an account that anything else
+     * rejected. Longest remaining session wins, because the point is to maximise the chance the turn
+     * finishes before the cookie dies.
+     */
+    const spread = candidates
+      .filter((c) => !attemptedAccounts.has(c.accountId) && isAccountEligible(c, { model, allowlist, sessionSkewMs: 0 }))
+      .sort((a, b) => Number(b.credentials?.sessionExpiresAt ?? 0) - Number(a.credentials?.sessionExpiresAt ?? 0));
+    if (spread.length === 0) {
+      // Nothing left even without the skew: genuinely expired, or every account rejected for another
+      // reason. Refusing is now the honest answer (503 NO_AVAILABLE_ACCOUNTS, quick-provider.mjs:226).
+      return { action: 'abort', reason: 'no_eligible_accounts_available' };
+    }
+    const fallback = spread[0];
+    sessionFallbackStats.events += 1;
+    sessionFallbackStats.byAccount[fallback.accountId] = (sessionFallbackStats.byAccount[fallback.accountId] ?? 0) + 1;
+    warnSessionFallback(fallback, Number(fallback.credentials?.sessionExpiresAt ?? 0), Date.now());
+    eligible = spread;
   }
 
   const chosen = eligible[0].accountId;

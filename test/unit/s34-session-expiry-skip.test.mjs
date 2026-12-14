@@ -31,7 +31,7 @@ import {
   serializeCredentials,
   createAccountRecord,
 } from '../../src/gateway/state.mjs';
-import { planRetry } from '../../src/gateway/pool.mjs';
+import { planRetry, sessionFallbackStats, resetSessionFallbackState } from '../../src/gateway/pool.mjs';
 import {
   hydrateStoredSessions,
   toSessionEpoch,
@@ -116,24 +116,119 @@ test('§34.9: an expired session that AWS already rejected is still excluded by 
   assert.equal(isAccountEligible(locked, { now: NOW }), false, 'reauth_required must win even with a future expiry');
 });
 
-test('§34.9: when every candidate is expiring, the plan aborts — it never picks one anyway', () => {
-  // `planRetry` keeps its frozen signature (§31.3d): it calls the predicate with the real clock, so this
-  // test uses real-clock timestamps and the shipped default skew. The pure-predicate tests above are the
-  // ones that need a frozen clock, for the boundary.
+test('§34.14: when every candidate is inside the skew, the plan tries the longest-lived one', () => {
+  // Council decision (§34.14, both reviewers, option A): the skew must not turn "try and probably
+  // succeed" into "refuse with 503". `planRetry` keeps its frozen signature (§31.3d) so it evaluates the
+  // predicate with the real clock — this test therefore uses real-clock timestamps.
+  resetSessionFallbackState();
   const now = Date.now();
-  const candidates = [1, 2, 3].map((n) => record({
-    accountId: `acc-${n}`,
+  const candidates = [1, 3, 2].map((n) => record({
+    accountId: `acc-${n}m`,
     credentials: { sessionExpiresAt: now + n * 60_000 },
   }));
   const plan = planRetry({ candidates, model: 'quick-standard', attemptedAccounts: new Set() });
-  assert.equal(plan.action, 'abort');
-  assert.equal(plan.reason, 'no_eligible_accounts_available', 'honest failure beats a random pick on a dying session');
+  assert.equal(plan.action, 'select', 'a live cookie must be used, not refused');
+  assert.equal(plan.accountId, 'acc-3m', 'the longest remaining session wins — maximise the chance of finishing');
+  assert.equal(sessionFallbackStats.events, 1, 'the fallback must be counted, not just logged');
 
-  // ...and the same pool plus one healthy account routes to it: the skip must fail OVER, not fail.
+  // And the healthy-account case must not consult the fallback at all.
   const mixed = [...candidates, record({ accountId: 'acc-ok', credentials: { sessionExpiresAt: now + 6 * 3600_000 } })];
+  resetSessionFallbackState();
   const ok = planRetry({ candidates: mixed, model: 'quick-standard', attemptedAccounts: new Set() });
   assert.equal(ok.action, 'select');
   assert.equal(ok.accountId, 'acc-ok');
+  assert.equal(sessionFallbackStats.events, 0, 'pass 2 must not run when pass 1 found someone');
+});
+
+test('§34.14: a genuinely expired pool still aborts — the fallback cannot serve the dead', () => {
+  resetSessionFallbackState();
+  const now = Date.now();
+  const candidates = [1, 2].map((n) => record({
+    accountId: `acc-dead-${n}`,
+    credentials: { sessionExpiresAt: now - n * 60_000 },
+  }));
+  const plan = planRetry({ candidates, model: 'quick-standard', attemptedAccounts: new Set() });
+  assert.equal(plan.action, 'abort');
+  assert.equal(plan.reason, 'no_eligible_accounts_available');
+  assert.equal(sessionFallbackStats.events, 0, 'expired is not "expiring" — no fallback happened');
+});
+
+test('§34.14: the fallback re-uses the predicate, so it cannot resurrect a rejected account', () => {
+  // This is the whole safety argument for touching a frozen file: pass 2 differs from pass 1 by exactly
+  // one parameter (`sessionSkewMs: 0`). Everything else must still refuse.
+  const now = Date.now();
+  const inSkew = (id, extra = {}) => record({ accountId: id, credentials: { sessionExpiresAt: now + 60_000 }, ...extra });
+
+  for (const [reason, recordOverride] of [
+    ['reauth_required', { authState: 'reauth_required' }],
+    // `liveRequired` is what live mode sets on every record; without it, a missing wsUrl is not a
+    // rejection at all (a different test owns that rule). Setting it is what makes this case real.
+    ['missing wsUrl', { credentials: { sessionExpiresAt: now + 60_000, liveRequired: true, wsUrl: undefined } }],
+    ['disabled', { adminState: 'disabled' }],
+    ['at max concurrency', { runtime: { inFlight: 2 } }],
+    ['below the model tier', { subscription: { confirmed: true, tier: 'free' }, modelStates: {} }],
+  ]) {
+    resetSessionFallbackState();
+    const candidates = [record({ accountId: 'acc-only', ...recordOverride })];
+    const plan = planRetry({ candidates, model: 'quick-pro', attemptedAccounts: new Set() });
+    assert.equal(plan.action, 'abort', `the fallback must not resurrect an account rejected for: ${reason}`);
+    assert.equal(sessionFallbackStats.events, 0, reason);
+  }
+
+  // Sanity: the same record without the disqualifier IS selected, so the loop above is not vacuous.
+  resetSessionFallbackState();
+  const ok = planRetry({ candidates: [inSkew('acc-fine')], model: 'quick-standard', attemptedAccounts: new Set() });
+  assert.equal(ok.action, 'select');
+  assert.equal(sessionFallbackStats.events, 1);
+});
+
+test('§34.14: after the fallback account is tried, the next attempt moves to the next-longest session', () => {
+  // 302 on a fallback account marks it `reauth_required` (existing flow, untouched); the retry plan must
+  // then reach the next-longest session instead of aborting.
+  resetSessionFallbackState();
+  const now = Date.now();
+  const candidates = ['a', 'b', 'c'].map((id, index) => record({
+    accountId: `acc-${id}`,
+    credentials: { sessionExpiresAt: now + (index + 1) * 60_000 },
+  }));
+  const first = planRetry({ candidates, model: 'quick-standard', attemptedAccounts: new Set() });
+  assert.equal(first.accountId, 'acc-c');
+  candidates.find((c) => c.accountId === 'acc-c').authState = 'reauth_required';
+
+  // `retryable: true` is what the provider's classifier sets for auth_expired; without it planRetry
+  // aborts by design (`non_retryable_*`), which is a different rule and not what this test is about.
+  const second = planRetry({
+    candidates, model: 'quick-standard', attemptedAccounts: new Set(['acc-c']), attempts: 1, maxAttempts: 3,
+    lastError: { category: 'auth_expired', code: 'UPSTREAM_SESSION_EXPIRED', retryable: true },
+  });
+  assert.equal(second.action, 'failover');
+  assert.equal(second.accountId, 'acc-b', 'the next-longest session is the next thing worth trying');
+});
+
+test('§34.14: the warning fires once per account+expiry, and the counter keeps counting', () => {
+  resetSessionFallbackState();
+  const now = Date.now();
+  const makeCandidates = () => [record({ accountId: 'acc-x', credentials: { sessionExpiresAt: now + 60_000 } })];
+
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args.join(' ')); };
+  try {
+    for (let i = 0; i < 5; i += 1) planRetry({ candidates: makeCandidates(), model: 'quick-standard', attemptedAccounts: new Set() });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1, 'a warning per request would be 5 lines of noise in 15 minutes');
+  assert.match(warnings[0], /every eligible account is inside the .* session skew/);
+  assert.equal(sessionFallbackStats.events, 5, 'the counter is how the frequency stays visible without log spam');
+  assert.equal(sessionFallbackStats.byAccount['acc-x'], 5);
+
+  // A NEW expiry for the same account is a new event and must be allowed to warn again.
+  const later = [record({ accountId: 'acc-x', credentials: { sessionExpiresAt: now + 120_000 } })];
+  const warnings2 = [];
+  console.warn = (...args) => { warnings2.push(args.join(' ')); };
+  try { planRetry({ candidates: later, model: 'quick-standard', attemptedAccounts: new Set() }); } finally { console.warn = originalWarn; }
+  assert.equal(warnings2.length, 1, 'the debounce key includes the expiry, so a later session can speak up');
 });
 
 /* --------------------------------------------------------------- the wiring ---- */

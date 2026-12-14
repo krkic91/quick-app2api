@@ -1584,3 +1584,47 @@ trả lời *"còn kịp làm gì không?"*. Dùng cùng một số thì hoặc 
 **Ghi chú thiết kế còn lại (Opus #4):** `planRetry` giữ chữ ký cũ nên dùng **clock thật**, còn
 `isAccountEligible` nhận `now` tiêm vào. Test nào đi qua `planRetry` phải dùng mốc thời gian thật — đã ghi
 ngay trong test để phiên sau không "sửa" thành clock giả rồi tự tạo flaky.
+
+### 34.14 HỘI ĐỒNG CHỐT: **A** (nhất trí) — fallback hai lượt, ngoại lệ đóng băng có ghi
+
+Hai reviewer nhận **cùng một brief** và cùng chốt **A**, độc lập, trong cùng một vòng:
+
+| | Neon | Opus 5.5 |
+|---|---|---|
+| Chốt | **A** | **A** |
+| Lý do cốt lõi | *"dùng đóng băng §31.3d để bảo vệ một availability regression vừa tự tạo là ngược mục đích"* | *"fallback chỉ đưa hành vi về như trước khi có guard — không thêm hành vi mới"* |
+
+**Ngoại lệ đóng băng, ghi rõ để phiên sau không tranh luận lại:** sửa `src/gateway/pool.mjs` — file mà
+§31.3(d) cấm — **vì đây là sửa regression do chính guard §34.9 gây ra**, không phải tính năng mới. Phạm vi
+đã duyệt: **~40 dòng** (gồm comment + debounce + counter). Sau commit này `pool.mjs` **đóng băng lại**.
+
+**Hành vi:** lượt 1 như cũ; nếu rỗng ⇒ lượt 2 dùng **ĐÚNG** `isAccountEligible` với `sessionSkewMs: 0`
+(mọi luật khác giữ nguyên: `reauth_required`, `wsUrl`, concurrency, tier) ⇒ chọn **`sessionExpiresAt` xa
+nhất** ⇒ warn **một lần cho mỗi `accountId:expiry`** + đếm `sessionFallbackStats`.
+
+**Vì sao an toàn:** lượt 2 khác lượt 1 đúng **một tham số**. Nó không thể hồi sinh account bị loại vì bất kỳ
+lý do nào khác — và điều đó được **test chứng minh cho 5 lý do** (reauth, thiếu wsUrl, disabled, full
+concurrency, dưới tier).
+
+**Tiêu chí nghiệm thu của hội đồng — đã đủ, không thiếu ca nào:**
+
+| Ca | Nguồn | Kết quả |
+|---|---|---|
+| Cả pool trong skew nhưng còn sống ⇒ chọn hạn **xa nhất**, không 503 | cả hai | ✔ |
+| Cả pool **đã hết hạn thật** ⇒ vẫn `abort no_eligible_accounts_available` (503) | cả hai | ✔ |
+| Luật khác vẫn loại ở lượt 2 (5 lý do) | cả hai | ✔ |
+| Lượt 1 có account ⇒ không chạy lượt 2, không warn, counter = 0 | cả hai | ✔ |
+| Account ở lượt 2 trả 302 ⇒ `reauth_required` ⇒ failover sang hạn kế tiếp | Opus (e) | ✔ |
+| Warn **1 lần**/khoá, counter vẫn đếm; khoá mới khi expiry mới | Neon + Opus | ✔ |
+| Debounce theo `accountId:sessionExpiresAt`, **có dọn** khoá đã hết hạn | Neon | ✔ |
+| Counter thay vì chỉ log, để thấy **tần suất** | Opus | ✔ |
+| Phạm vi `pool.mjs` ≤ đã duyệt | Opus (g) | ✔ ~40 dòng |
+
+**Gate:** `npm test` **303/303** · lint OK 78 file · `ui:smoke` PASSED · **mutation 18/18 bị bắt** (13 cũ +
+5 mới: bỏ fallback; lượt 2 quên bỏ skew; chọn hạn **ngắn** nhất; bỏ counter; warn mỗi request).
+
+**Chưa làm (ghi lại):** `sessionFallbackStats` chưa hiện trên Admin UI — cần 1 dòng trong `src/server.mjs`
+(diagnostics) ⇒ để phiên sau, khi có việc khác phải mở file đó. Hiện đọc được bằng import trong test.
+
+**Việc vận hành vẫn nên làm (0 code):** giãn giờ harvest ≥3 giờ/account để ca "cả pool cùng hết hạn" hiếm
+— fallback là lưới an toàn, không phải lý do để harvest dồn.
