@@ -40,7 +40,7 @@ accounts  : 4 · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng �
             acc_1094cfbec688 (alphajump)  → còn ~5.5h · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
             acc_28bb7386cd64 (ai.usage)   → còn ~5.5h · có Google SSO
             acc_dc68f3bce1c7 (hn96)       → còn ~6.0h · có Google SSO
-git       : origin = github.com/krkic91/quick-app2api · main · 66953b1 đã push (+1 commit local của đợt này)
+git       : origin = github.com/krkic91/quick-app2api · main · feat/fallback-UI đã push (`c26dfe2`, 0 commit chờ)
 test      : 312/312 · lint 79 file · 20 lần chạy liên tiếp: 0 retry / 0 fail (B6) · flake không tái hiện
 ```
 
