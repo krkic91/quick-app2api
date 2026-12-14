@@ -1138,7 +1138,16 @@ export function createGatewayServer({
             const removed = await sessionVault.remove(accId);
             const record = accounts.getAccount(accId);
             if (record) {
-              record.credentials = { ...record.credentials, cookieHeader: undefined, csrfToken: undefined, wsUrl: undefined };
+              record.credentials = {
+                ...record.credentials,
+                cookieHeader: undefined,
+                csrfToken: undefined,
+                wsUrl: undefined,
+                // §34.12: the cookie is gone, so the expiry that described it must go too. Keeping a
+                // stale future value here is the fail-CLOSED direction — the router would skip an
+                // account for a session that no longer exists.
+                sessionExpiresAt: null,
+              };
               record.authState = 'reauth_required';
               await accounts.persist();
             }
@@ -1729,6 +1738,13 @@ function loadLocalEnvFile(cwd = process.cwd()) {
  * Expired entries are skipped: `isAccountEligible` already excludes `reauth_required` accounts,
  * and the per-request refresh path re-hydrates + marks the account when a turn hits an expired token.
  */
+/** A vault value → epoch ms, or `null` when it is not a positive finite number (see the note below). */
+function toSessionEpoch(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export async function hydrateStoredSessions({ sessionVault, accounts }) {
   if (!sessionVault) return { cookieHeader: null, wsUrl: null, hydrated: 0 };
   let cookieHeader = null;
@@ -1761,9 +1777,12 @@ export async function hydrateStoredSessions({ sessionVault, accounts }) {
       // still hydrated and stays `signed_in`; the per-request predicate decides whether to route to it.
       // Two reviews killed the earlier version of this idea (flip `authState` at boot): metadata must
       // never be able to lock a live account, and a boot-only check misses the 12 h crossing.
-      record.credentials.sessionExpiresAt = Number.isFinite(Number(entry.sessionExpiresAt))
-        ? Number(entry.sessionExpiresAt)
-        : null;
+      //
+      // `Number(null)` and `Number('')` are BOTH `0` and `Number.isFinite(0)` is true — an old vault
+      // entry with no expiry would have been stored as the epoch, i.e. "expired since 1970". Caught in
+      // review §34.12; the predicate already refuses `<= 0`, but a number that means "unknown" must not
+      // travel as a number at all.
+      record.credentials.sessionExpiresAt = toSessionEpoch(entry.sessionExpiresAt);
       if (record.authState === 'reauth_required') {
         record.authState = 'signed_in';
         record.credentials.lastAuthErrorCode = null;
@@ -2022,6 +2041,10 @@ export async function startCliServer() {
       record.credentials.cookieHeader = envSession.cookieHeader;
       if (envSession.csrfToken) record.credentials.csrfToken = envSession.csrfToken;
       if (envWsUrl) record.credentials.wsUrl = envWsUrl;
+      // §34.12: `QUICK_COOKIE` carries no expiry attributes, so this session's death time is genuinely
+      // unknown — and an unknown expiry means "never skip", which is the safe direction. What must NOT
+      // happen is inheriting a number that described a different cookie.
+      record.credentials.sessionExpiresAt = null;
     }
   }
 

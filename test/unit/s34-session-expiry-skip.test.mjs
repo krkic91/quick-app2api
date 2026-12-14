@@ -192,3 +192,54 @@ test('§34.9: the Sessions warning fires only inside 60 minutes, and reads the j
   assert.match(body, /expiresAt - now <= SESSION_WARNING_WINDOW_MS/, 'the threshold must be inclusive');
   assert.match(body, /expiresAt - now <= 0/, 'already-dead sessions must be called out separately (rose, not amber)');
 });
+
+/* ------------------- review §34.12: every path that writes a session, not just the two happy ones ---- */
+
+/**
+ * Neon's round-6 review asked the only question that mattered: "are two write paths the whole set?".
+ * They were not. Three more writers existed, and all three could carry a STALE expiry:
+ *   - `DELETE /admin/api/sessions/:id` and `markReauthRequired()` clear the cookie but kept the number,
+ *     which is stale in the fail-CLOSED direction (the router would skip a session that no longer
+ *     exists), and it made the Sessions warning contradict the account state;
+ *   - the `QUICK_COOKIE` bootstrap writes a cookie that carries no expiry attributes at all, so it must
+ *     not inherit a number that described a different cookie.
+ * The provider-token refresh is the mirror case: `...updated` used to drop the field, which would
+ * silently disable the skip for every account that ever refreshed a token (fail-OPEN).
+ */
+test('§34.12: hydration rejects the values that merely LOOK like numbers', async () => {
+  // `Number(null)` and `Number('')` are both 0 and `Number.isFinite(0)` is true — an older vault entry
+  // with no expiry would have become "expired since 1970" instead of "unknown".
+  const cases = [
+    [null, null], [undefined, null], ['', null], ['soon', null], [0, null], [-5, null],
+    [1_800_000_000_000, 1_800_000_000_000], ['1800000000000', 1_800_000_000_000],
+  ];
+  for (const [input, expected] of cases) {
+    const records = [record({ accountId: 'acc-x', credentials: { cookieSession: false } })];
+    const sessionVault = { hydrate: async () => ({ cookieHeader: 'a=b', wsUrl: 'wss://q/x', sessionExpiresAt: input }) };
+    await hydrateStoredSessions({ sessionVault, accounts: { listAccounts: () => records } });
+    assert.equal(records[0].credentials.sessionExpiresAt, expected, `vault value ${JSON.stringify(input)}`);
+  }
+});
+
+test('§34.12: the other session writers clear or preserve the expiry (pinned at the source)', async () => {
+  // These three live inside `createGatewayServer` closures / the accounts manager, so a behavioural test
+  // would need a full gateway per path. The pin is on the STATEMENT, not on a comment, and each is
+  // accompanied by the reason — a future edit that drops one of these lines reintroduces a stale expiry.
+  const server = (await fsp.readFile(path.join(repoRoot, 'src/server.mjs'), 'utf8')).replace(/\r\n?/g, '\n');
+  const accounts = (await fsp.readFile(path.join(repoRoot, 'src/gateway/accounts.mjs'), 'utf8')).replace(/\r\n?/g, '\n');
+
+  // DELETE session + env bootstrap: both must null it (their cookie is gone or carries no attributes).
+  // Two different shapes on purpose: DELETE rewrites the credentials object, the env bootstrap assigns
+  // one field. Both must land as `null`.
+  const cleared = server.match(/sessionExpiresAt: null,|record\.credentials\.sessionExpiresAt = null;/g) ?? [];
+  assert.equal(cleared.length >= 2, true,
+    'logout and the QUICK_COOKIE bootstrap must clear the expiry, not inherit it');
+  assert.match(server, /record\.credentials\.sessionExpiresAt = null;/,
+    'the env bootstrap writes a cookie with no expiry attributes ⇒ unknown, never inherited');
+  // markReauthRequired: AWS proved the session dead.
+  assert.match(accounts, /sessionExpiresAt: null,\n\s+lastAuthErrorCode: code,/,
+    'a session AWS rejected must lose its expiry, or the Sessions warning contradicts the account state');
+  // Provider-token refresh: the browser session outlives the token, so the spread must carry it over.
+  assert.match(accounts, /sessionExpiresAt: \(latest \?\? record\.credentials\)\?\.sessionExpiresAt \?\? null,/,
+    '`...updated` must not silently drop the expiry (that would disable the skip = fail-open)');
+});

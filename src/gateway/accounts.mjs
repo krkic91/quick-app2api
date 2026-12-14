@@ -289,7 +289,18 @@ export class AccountManager {
           const updated = await this.authFlow.refreshSession(latest ?? record.credentials, {
             signal: AbortSignal.timeout(this.refreshTimeoutMs),
           });
-          return { adopted: false, credentials: { ...(latest ?? record.credentials), ...updated, accountId } };
+          // §34.12: a provider-token refresh replaces the *token*, not the browser session, so the
+          // expiry must survive the spread. Dropping it would silently disable the §34.9 skip for every
+          // account that ever refreshed a provider token (fail-OPEN — back to routing to a dead session).
+          return {
+            adopted: false,
+            credentials: {
+              ...(latest ?? record.credentials),
+              ...updated,
+              sessionExpiresAt: (latest ?? record.credentials)?.sessionExpiresAt ?? null,
+              accountId,
+            },
+          };
         };
 
         const applyAndPersist = async () => {
@@ -344,6 +355,10 @@ export class AccountManager {
       cookieHeader: undefined,
       csrfToken: undefined,
       wsUrl: undefined,
+      // §34.12: AWS proved this session dead, so its expiry describes nothing. Leaving the old number
+      // behind is stale in the fail-CLOSED direction (the marker already does the job, and the Sessions
+      // warning would then contradict the account state).
+      sessionExpiresAt: null,
       lastAuthErrorCode: code,
       // Review R20-A: also stamp WHEN. The vault still holds the dead session, so boot hydration
       // needs this to tell "operator re-imported after the failure" apart from "nobody touched it".

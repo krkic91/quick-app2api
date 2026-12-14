@@ -751,7 +751,10 @@ function overviewPage() {
       body(el('div', { class: 'overview-status', id: 'overview-status' },
         badge(transportLabel(transport.mode), transport.mode === 'synthetic' ? 'amber' : 'teal'),
         el('span', {}, `${readiness.eligibleAccounts ?? 0} routable account(s)`),
-        el('span', {}, `${enabled}/${accounts.length} enabled · ${liveReady} live-ready`))),
+        el('span', {}, `${enabled}/${accounts.length} enabled · ${liveReady} live-ready`),
+        // §34.12 (Neon round 6): the routing guard silently drops accounts out of the pool 15 minutes
+        // before expiry, so the first screen must say so BEFORE the pool looks empty.
+        overviewExpiryBadge())),
       el('div', { class: 'row' },
         link('playground', [icon('playground'), 'Test request'], { class: 'button primary' }),
         link('accounts', [icon('accounts'), 'Manage accounts'], { class: 'button' }),
@@ -829,13 +832,23 @@ function latencyP99() {
   return samples[Math.min(samples.length - 1, Math.ceil(samples.length * 0.99) - 1)];
 }
 
-function sessionExpiryWarning() {
-  const now = Date.now();
-  const soon = (S.sessions?.sessions ?? [])
+/**
+ * The sessions inside the warning window, soonest first. Extracted because TWO surfaces need the same
+ * answer: the Sessions page banner and the Overview badge. Neon's round-6 review made the point that a
+ * warning only on Sessions is a warning nobody sees — Overview stays green ("4 signed-in, 0 reauth")
+ * right up to T-15', which is exactly the moment the operator stops looking.
+ */
+function sessionsExpiringSoon(now = Date.now()) {
+  return (S.sessions?.sessions ?? [])
     .filter((entry) => Number.isFinite(Number(entry.sessionExpiresAt)))
     .map((entry) => ({ entry, expiresAt: Number(entry.sessionExpiresAt) }))
     .filter(({ expiresAt }) => expiresAt - now <= SESSION_WARNING_WINDOW_MS)
     .sort((a, b) => a.expiresAt - b.expiresAt);
+}
+
+function sessionExpiryWarning() {
+  const now = Date.now();
+  const soon = sessionsExpiringSoon(now);
   const p99 = latencyP99();
   const p99Text = p99 === null ? 'chưa có mẫu request' : `${num(p99)} ms`;
   if (soon.length === 0) return null;
@@ -854,6 +867,17 @@ function sessionExpiryWarning() {
     next.expiresAt - now <= 0 ? 'rose' : 'amber',
     { id: 'session-expiry-warning', role: 'status' },
   );
+}
+
+/** Overview counterpart of `sessionExpiryWarning()`: a count, because the first screen has no room. */
+function overviewExpiryBadge() {
+  const soon = sessionsExpiringSoon();
+  if (soon.length === 0) return null;
+  const dead = soon.filter(({ expiresAt }) => expiresAt <= Date.now()).length;
+  const text = dead === soon.length
+    ? `${dead} session(s) expired`
+    : `${soon.length} session(s) expiring${dead ? ` · ${dead} already dead` : ''}`;
+  return badge(text, dead ? 'rose' : 'amber', true, { id: 'overview-session-warning' });
 }
 
 function sessionsPage() {
