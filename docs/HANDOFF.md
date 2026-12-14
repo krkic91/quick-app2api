@@ -3,7 +3,7 @@
 > Cập nhật cuối: **2026-12-13** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
 > 1 operator · Windows. **Live mode đã chạy thật** (turn thật, usage thật, quota thật).
 >
-> **File này CỐ Ý NGẮN** (~200 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
+> **File này CỐ Ý NGẮN** (~150 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
 > tranh luận lại**. Toàn bộ lịch sử (R10 → đợt hôm nay, §1–§34) nằm trong
 > [`HANDOFF_OLD.md`](HANDOFF_OLD.md).
 >
@@ -39,7 +39,7 @@ accounts  : 4 · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng �
             acc_1094cfbec688 (alphajump)  → còn ~11h   · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
             acc_28bb7386cd64 (ai.usage)   → còn ~11h   · có Google SSO
             acc_dc68f3bce1c7 (hn96)       → còn ~11.5h · có Google SSO
-git       : origin = github.com/krkic91/quick-app2api · main · b7f983b (1 commit CHƯA push)
+git       : origin = github.com/krkic91/quick-app2api · main · b7f983b (2 commit CHƯA push)
 test      : 309/309 · lint 79 file · flake đã hết đỏ nhưng NGUYÊN NHÂN OS CHƯA RÕ (xem B6)
 ```
 
@@ -86,7 +86,7 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 | **B5** | **Verify tier `legend961` / `hn96`** — vẫn `tier: unknown`, mọi `modelStates` `unverified` (§29.8) | operator | Admin → Models → test (cần `GATEWAY_ADMIN_PASSWORD`) |
 | **B6** | **Nguyên nhân OS của flake suite** — đã hết đỏ (0/31 lần) nhưng bộ đếm ghi **3 retry/2 sự cố** ở lần chạy cuối ⇒ hiện tượng còn. Cần đo: `--test-concurrency` 4 vs 8, `TIME_WAIT`, WFP/Defender | dev | `retried=0` trong ~20 lần chạy liên tiếp |
 | **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đang bị đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: cần **≥10/10 mẫu thật**, **p95 < 240 s**, và **R10-F sửa bằng văn bản** |
-| **B8** | **Push `b7f983b`** (1 commit local, `npm run login`) | operator | `origin/main` = `b7f983b` |
+| **B8** | **Push 2 commit local** (`b7f983b` CLI login · `b1e5d3c` tài liệu) | operator | `origin/main` = `b1e5d3c` |
 | B9 | `npm run test:extensions` chỉ kiểm *entry file tồn tại*, **không chạy** extension (§29.7) | tuỳ chọn | — |
 
 ---
@@ -104,7 +104,7 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 | C5 | **Không nới cửa sổ epoch của `sessionExpiresAt`** | Epoch **giây** lọt qua ⇒ cả pool bị skip vĩnh viễn = sự cố toàn hệ thống (§34.13) |
 | C6 | **Không dọn 5 hàm ≥150 dòng / refactor `keeperWaitForSession`** | §31.1 #10: chưa có DOM test đủ mạnh; hàm đó là chỗ mong manh nhất repo |
 | C7 | **Không `git commit -m "…`backtick`…"` qua bash** | Backtick trong `-m` bị bash thực thi: đợt này đã **vô tình chạy `npm start`** và tạo cây process thứ hai. Dùng `-F <file>` |
-| C8 | **Không gate commit bằng `npm test | grep`** | Pipe che exit code ⇒ đã commit khi suite đỏ (§30.8). Chạy trần |
+| C8 | **Không gate commit bằng `npm test \| grep`** | Pipe che exit code ⇒ đã commit khi suite đỏ (§30.8). Chạy trần |
 | C9 | Non-goals đã đóng | `context_window` thật · Research ARN · account tier `free` · `fast`/haiku mặc định · image upload live · Docker chạy keeper (§24.5, §28.1, §29.5) |
 | C10 | **Không mở rộng tokenizer `check-dead-imports` / telemetry keeper** | §29.4: đã trả xong câu hỏi; cần chính xác hơn thì dùng tool ngoài |
 
@@ -112,7 +112,7 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 ## D. ĐỢT 2026-12-13 ĐÃ LÀM GÌ (chi tiết: OLD §33, §34)
 
-**13 commit** (12 đã push + `b7f983b` local). Ba nhóm việc:
+**14 commit** (12 đã push + 2 local: `b7f983b` CLI login, `b1e5d3c` tài liệu này). Ba nhóm việc:
 
 | Nhóm | Kết quả | Chi tiết |
 |---|---|---|
