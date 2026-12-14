@@ -123,8 +123,13 @@ function table(headers, rows, caption) {
       el('tbody', {}, rows.map((row) => el('tr', {}, row.map((cell, index) => el('td', { 'data-label': String(headers[index] ?? '') }, cell)))))));
 }
 
-function select(id, options, value, action) {
-  const node = el('select', { id, onChange: (event) => action(event.target.value) },
+/**
+ * `attrs` is additive and optional. It exists because §33 needed one select (`#account-test-model`) to
+ * carry an `aria-label`: that control sits next to the search box and an operator read it as a filter
+ * (§30.6). Changing the shared signature once is cheaper than a special case at the call site.
+ */
+function select(id, options, value, action, attrs = {}) {
+  const node = el('select', { id, onChange: (event) => action(event.target.value), ...attrs },
     options.map(([v, label]) => el('option', { value: v }, label)));
   node.value = String(value ?? '');
   return node;
@@ -1056,8 +1061,16 @@ function accountsPage() {
           ['disabled', 'Disabled'],
           ['login_required', 'Sign-in needed'],
         ], S.accountStatus, (value) => { S.accountStatus = value; updateContent({ focusId: 'account-status' }); }),
-        select('account-test-model', MODELS.map((m) => [m, m]), S.testModel,
-          (value) => { S.testModel = value; updateContent({ focusId: 'account-test-model' }); }),
+        // §33 / §30.6: this is NOT a filter. It picks the model the per-account "Test" button sends, and
+        // it sits right next to the search box, so an operator read it as "filter by model". Visible label
+        // (same shape as the "Search accounts" label, no new CSS) + aria-label for the same reason.
+        el('label', { class: 'search' }, 'Test model:',
+          select('account-test-model', MODELS.map((m) => [m, m]), S.testModel,
+            (value) => { S.testModel = value; updateContent({ focusId: 'account-test-model' }); },
+            // The accessible name must CONTAIN the visible label verbatim (WCAG 2.5.3 "Label in
+            // Name"): overriding a visible label with a different `aria-label` makes voice control
+            // unable to say what is on screen. So it starts with "Test model:" and then explains.
+            { 'aria-label': 'Test model: the model the per-account Test button sends (not a filter)' })),
         // Review R18-E: sessionless records can never serve a turn; offer a preview-then-confirm purge.
         btn('Clean up sessionless accounts', () => openSessionlessCleanup(), { class: 'compact quiet', id: 'cleanup-sessionless' }))),
     el('div', { id: 'accounts-results' }, accountResults()),
@@ -1962,6 +1975,10 @@ function settingsPage() {
           btn([icon('refresh'), 'Refresh diagnostics'], () => refreshDiagnostics(), {
             class: 'compact quiet', id: 'refresh-diagnostics', 'data-action': 'refresh-diagnostics',
           }),
+          btn([icon('arrow'), 'Download JSON'], () => exportDiagnostics(), {
+            class: 'compact quiet', id: 'export-diagnostics', 'data-action': 'export-diagnostics',
+            title: 'Save the same snapshot as a .json file (no request; nothing leaves the browser)',
+          }),
           el('span', { class: 'help' }, 'Attempt-level counters only — no prompts, responses or credentials are retained.')),
         el('div', { id: 'diagnostics-body' }, diagnosticsContent()))),
   ];
@@ -2083,6 +2100,112 @@ function diagnosticsContent() {
     panel('Raw snapshot', 'Uptime and runtime diagnostics.',
       body(el('pre', {}, JSON.stringify({ uptimeMs: telemetry.uptimeMs ?? null, models: telemetry.models ?? {}, runtime: diagnostics }, null, 2)))),
   ];
+}
+
+/**
+ * §31.1 item 9 — `export-diagnostics`. Neon's one real parity gap: after a failure the operator had to
+ * copy the panel by hand, so the evidence usually died in a chat window.
+ *
+ * Frontend-only ON PURPOSE. The obvious implementation is `GET /admin/api/diagnostics/export`, but that
+ * is `src/server.mjs` — frozen (§32.3) — and it would add a second shape of the same data to keep in
+ * sync. This projects only what is ALREADY on screen (runtime facts, keeper status, counters, telemetry)
+ * and downloads it with a Blob, so there is no request, no new endpoint and no new contract.
+ *
+ * What is deliberately NOT in the payload: accounts, keys, session cookies, wsUrl, prompts, responses.
+ * The rule is the same one the Requests ring buffer follows — a diagnostic bundle that can leak a
+ * credential is worse than no bundle. `keeper.lastError` is already redacted server-side (§18.3).
+ */
+/**
+ * Belt-and-braces for the export: the payload is already an allow-list of hand-picked fields, but two
+ * of them are DATA, not our own literals — `telemetry.models` is keyed by the model id the CLIENT sent
+ * (a client may send anything), and `keeper.lastError.reason` is a projection of a browser session.
+ * Reviews §33.8 asked for redaction rather than trust, so the final JSON *text* is scrubbed too: that
+ * way a leak has to get past a regex, not just past my field selection.
+ *
+ * Patterns are shapes, never bare words: `token=` needs the `=` so a field called `timeoutMs` or
+ * `stickySessions` is untouched.
+ */
+const DIAGNOSTIC_REDACTIONS = [
+  [/((?<![\w-])(?:token|key|apikey|secret|password|passwd|cookie|csrf|mbtc|sessionid|session_id|authorization|code|signature)=)[^&\s"',}]+/gi, '$1***'],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer ***'],
+  [/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-***'],
+  [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA***'],
+  [/(\/\/)[^/@\s]+@/g, '$1***@'],
+];
+
+function redactDiagnosticText(text) {
+  return DIAGNOSTIC_REDACTIONS.reduce((acc, [pattern, replacement]) => acc.replace(pattern, replacement), text);
+}
+
+/** Counts only — the useful half of "what was on fire" with none of the content. */
+function diagnosticCounts() {
+  return {
+    accounts: S.accounts?.length ?? null,
+    keys: S.keys?.length ?? null,
+    sessions: S.sessions?.sessions?.length ?? null,
+    requests: S.requests?.requests?.length ?? null,
+  };
+}
+
+function diagnosticsExport() {
+  const telemetry = S.telemetry ?? {};
+  return {
+    schemaVersion: 1,
+    redacted: true,
+    exportedAt: new Date().toISOString(),
+    timezoneOffsetMin: -new Date().getTimezoneOffset(),
+    userAgent: navigator.userAgent,
+    gateway: gatewayOrigin(),
+    transport: {
+      mode: S.transport?.mode ?? S.upstreamMode ?? null,
+      transport: S.transport?.transport ?? null,
+      modelAttribution: S.transport?.modelAttribution ?? null,
+    },
+    protocolProfile: S.protocolProfile?.configured ? S.protocolProfile.name : null,
+    mcp: {
+      enabled: S.mcp?.enabled ?? null,
+      endpoint: gatewayMcpUrl(),
+      protocol: S.mcp?.protocol ?? null,
+      tools: (S.mcp?.tools ?? []).map((tool) => tool.name),
+    },
+    keeper: {
+      state: S.keeper?.status?.state ?? null,
+      reachable: S.keeper?.reachable ?? null,
+      lastSuccessAt: S.keeper?.status?.lastSuccessAt ?? null,
+      lastError: S.keeper?.status?.lastError ?? null,
+    },
+    settings: {
+      maxConcurrent: S.settings?.maxConcurrent ?? null,
+      sessionAutomation: S.settings?.sessionAutomation ?? null,
+      mcpEnabled: S.settings?.mcpEnabled ?? null,
+    },
+    counts: diagnosticCounts(),
+    uptimeMs: telemetry.uptimeMs ?? null,
+    telemetry,
+    diagnostics: S.diagnostics ?? {},
+  };
+}
+
+function exportDiagnostics() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  let text;
+  try {
+    text = redactDiagnosticText(JSON.stringify(diagnosticsExport(), null, 2));
+  } catch (error) {
+    // `S` is filled from JSON responses, so a cycle or a BigInt would be a bug elsewhere — but the
+    // operator should not get a silent no-op on the one control whose job is "give me the evidence".
+    toast('Diagnostics export failed: ' + (error?.message ?? 'unknown error'), 'rose');
+    return;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = el('a', { href: url, download: `quick-app2api-diagnostics-${stamp}.json` });
+  // A detached anchor is enough in Chrome, but Firefox needs it in the document to honour `download`.
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  // Revoking immediately can cancel the download in some builds; 10 s is long enough and still bounded.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /* ---------- Dialogs ---------- */
@@ -3109,7 +3232,15 @@ for (const target of [document.getElementById('drawer-backdrop')]) {
   target?.addEventListener('click', () => closeAccountDrawer());
 }
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeAccountDrawer();
+  if (event.key !== 'Escape') return;
+  /**
+   * §33 / §31.1 item 7: a modal `<dialog>` closes itself on Esc. Without this early return the SAME
+   * keypress also ran `closeAccountDrawer()`, so the drawer behind the modal closed too and focus
+   * landed on a page that had already moved. The guard must stay FIRST — after the close call it
+   * would be dead code (the order is pinned by a test, not by this comment).
+   */
+  if (document.querySelector('dialog[open]')) return;
+  closeAccountDrawer();
 });
 
 bootstrap();

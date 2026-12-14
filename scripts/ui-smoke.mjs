@@ -378,6 +378,51 @@ async function checkInteractions(page) {
     return 'ok';
   `);
 
+  // §33 / §31.1 item 9 — `export-diagnostics` must be a BROWSER-SIDE download: no route, no request.
+  // Two things are intercepted, both deliberately:
+  //  - `URL.createObjectURL`, so the assertion reads the payload the code actually built (not the click);
+  //  - `HTMLAnchorElement.prototype.click`, so a smoke run does NOT leave a .json in the operator's
+  //    Downloads folder every time (the real `click()` on a `download` anchor writes a file).
+  // The filename is still asserted, because "downloads something" is not the feature — "downloads a
+  // diagnostics snapshot I can attach to a bug report" is.
+  const exportResult = await page.evaluate(`
+    return (async () => {
+      const node = document.querySelector('[data-action="export-diagnostics"]');
+      if (!node) return { state: 'missing' };
+      const originalUrl = URL.createObjectURL;
+      const originalClick = HTMLAnchorElement.prototype.click;
+      let blob = null;
+      let filename = null;
+      URL.createObjectURL = (candidate) => { blob = candidate; return originalUrl.call(URL, candidate); };
+      HTMLAnchorElement.prototype.click = function intercepted() {
+        if (this.tagName === 'A' && this.hasAttribute('download')) { filename = this.getAttribute('download'); return; }
+        return originalClick.call(this);
+      };
+      try { node.click(); } finally {
+        URL.createObjectURL = originalUrl;
+        HTMLAnchorElement.prototype.click = originalClick;
+      }
+      if (!blob) return { state: 'no-blob' };
+      const text = await blob.text();
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch { /* reported below */ }
+      return { state: 'ok', type: blob.type, filename, keys: parsed ? Object.keys(parsed) : null, text };
+    })();
+  `);
+  if (exportResult.state !== 'ok') {
+    fail('settings · export-diagnostics', `expected a Blob download, got "${exportResult.state}"`);
+  } else {
+    if (exportResult.type !== 'application/json') fail('settings · export-diagnostics', `Blob type is "${exportResult.type}"`);
+    if (!/^quick-app2api-diagnostics-.*\.json$/.test(exportResult.filename ?? '')) {
+      fail('settings · export-diagnostics', `download filename is "${exportResult.filename}"`);
+    }
+    if (!exportResult.keys) fail('settings · export-diagnostics', 'the downloaded Blob is not JSON');
+    else pass('settings · export-diagnostics', `${exportResult.filename}, ${exportResult.keys.length} top-level keys`);
+    // The assertion worth having twice: a debug bundle must not carry credentials (§33.4).
+    const leak = ['cookie', 'wsUrl', 'accessToken', 'mbtc', 'apiKey'].filter((needle) => exportResult.text.includes(needle));
+    if (leak.length) fail('settings · export-diagnostics', `payload mentions ${leak.join(', ')}`);
+  }
+
   // Models holds the single canonical Client setup after the merge (plan step 6).
   await visitRoute(page, 'models');
   await applyControl('models · client setup tabs', `
@@ -386,6 +431,56 @@ async function checkInteractions(page) {
     node.click();
     return 'ok';
   `);
+
+  /**
+   * §33 / §31.1 item 7 — Esc must close ONE thing, and only the top one. Two independent reviews
+   * (§33.8) rejected the unit test's source-order assertion as proof: a pin on `indexOf` cannot show
+   * what the BROWSER does, and the dangerous failure mode is a phase problem (if the native `<dialog>`
+   * had already closed by `cancel`/`close` before our listener runs, `dialog[open]` would be `null`
+   * and the drawer would close too). So this drives a REAL Esc key through CDP `Input.dispatchKeyEvent`
+   * — which triggers the browser's own dialog-closing path — and reads the resulting DOM.
+   */
+  await visitRoute(page, 'accounts');
+  const escSetup = await page.evaluate(`
+    const drawer = document.getElementById('account-drawer');
+    const dialog = document.getElementById('action-dialog');
+    if (!drawer || !dialog) return 'missing';
+    drawer.hidden = false;                       // pretend the drawer is open
+    if (!dialog.open) dialog.showModal();
+    return 'ok';
+  `);
+  if (escSetup !== 'ok') note('esc guard: drawer or dialog element missing — skipped');
+  else {
+    for (const type of ['keyDown', 'keyUp']) {
+      await page.cdp.send('Input.dispatchKeyEvent', {
+        type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    const afterModal = await page.evaluate(`
+      return {
+        dialogOpen: document.getElementById('action-dialog').open,
+        drawerHidden: document.getElementById('account-drawer').hidden,
+      };
+    `);
+    if (afterModal.dialogOpen) fail('settings · esc guard', 'the browser did not close the modal on Esc');
+    if (afterModal.drawerHidden) {
+      fail('settings · esc guard', 'Esc closed the drawer BEHIND the modal — the guard is missing or runs too late');
+    } else {
+      pass('settings · esc guard', 'Esc closed the modal only, drawer untouched');
+    }
+
+    // ...and the other direction: with nothing modal, Esc must still close the drawer.
+    for (const type of ['keyDown', 'keyUp']) {
+      await page.cdp.send('Input.dispatchKeyEvent', {
+        type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    const afterPlain = await page.evaluate('return document.getElementById("account-drawer").hidden;');
+    if (!afterPlain) fail('settings · esc guard', 'Esc no longer closes the drawer when nothing is modal');
+    else pass('settings · esc guard', 'Esc still closes the drawer when no modal is open');
+  }
 
   // Fold memo: open, leave the route, come back — the text must still be there and open.
   await visitRoute(page, 'overview');
