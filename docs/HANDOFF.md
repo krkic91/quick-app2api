@@ -3,7 +3,7 @@
 > Cập nhật cuối: **2026-12-14** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
 > 1 operator · Windows. **Live mode đã chạy thật** (turn thật, usage thật, quota thật).
 >
-> **File này CỐ Ý NGẮN** (~160 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
+> **File này CỐ Ý NGẮN** (~170 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
 > tranh luận lại**. Toàn bộ lịch sử (R10 → đợt hôm nay, §1–§34) nằm trong
 > [`HANDOFF_OLD.md`](HANDOFF_OLD.md).
 >
@@ -28,24 +28,29 @@
 | Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive` |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** trước khi phiên chết + **p99 latency**. Overview: badge đếm phiên sắp/đã hết hạn |
 | Log/Test | `npm test` **312/312** (18–19 s, có `--test-timeout=120000`: test treo ⇒ fail ngay, không đứng im) · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED |
-| **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced** (B3, đóng 2026-12-14) |
+| **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-14 14:34Z)
+### A.2 Máy này (đo 2026-12-14 14:34–15:10Z)
 
 ```
 gateway   : ✅ UP — `/health` 200 (18990), keeper 18993 trả 401 (đang chạy, cần token)
 data dir  : C:\Users\ciKrk\.quick-app2api
-accounts  : 4 · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng được:
+accounts  : 4 · **cả 4 tier = `plus`** (quota API, `source: official`) · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng được:
             acc_d7623d5b9cd7 (legend961)  → phiên ĐÃ HẾT HẠN 05:30Z  ← CẦN LOGIN (B2)
             acc_1094cfbec688 (alphajump)  → còn ~5.5h · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
             acc_28bb7386cd64 (ai.usage)   → còn ~5.5h · có Google SSO
             acc_dc68f3bce1c7 (hn96)       → còn ~6.0h · có Google SSO
+            modelStates: cả 4 vẫn `unverified` ⇒ thiếu `QUICK_MODEL_MAP` (B5), KHÔNG phải lỗi code
+process   : cặp thật = `scripts/start-all.mjs` → `src/server.mjs` + `scripts/keeper.mjs` (xem cây ở A.3);
+            còn 2 process `npm start` đã mất con (từ các lần bị "port 18990 in use") + 1 process
+            `src/gateway-server.mjs` của **project KHÁC** trên máy — ĐỪNG kill cái đó
 git       : origin = github.com/krkic91/quick-app2api · main · đã push (0 commit chờ)
 test      : 312/312 · lint 79 file · 20 lần chạy liên tiếp: 0 retry / 0 fail (B6) · flake không tái hiện
 ```
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
-> 302/401. Nguồn sự thật là vault → `npm run login -- --status`.
+> 302/401. Nguồn sự thật là vault → `npm run login -- --status`. Số "còn ~Xh" ở trên **chỉ đúng lúc đo**
+> (14:34–15:10Z) — hãy chạy lại lệnh đó thay vì tin file này.
 
 ### A.3 Lệnh thường dùng
 
@@ -53,9 +58,9 @@ test      : 312/312 · lint 79 file · 20 lần chạy liên tiếp: 0 retry / 0
 cd D:\1_Project\gemini-app2api\quick-app2api
 npm start                                  # gateway 18990 + keeper 18993 (một lệnh, cả hai)
 npm run gateway                            # chỉ gateway (test / mcp:smoke / troubleshoot)
-npm test                                   # 309 test offline — chạy TRẦN, đừng pipe qua grep
+npm test                                   # 312 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
 npm run test:prerelease                    # lint + test + extension check
-npm run ui:smoke                           # harness CDP: 9 route + Esc + export payload (~40 s, cần Chrome)
+npm run ui:smoke                           # harness CDP: 9 route + Esc + export payload + panel B3 (~40 s, cần Chrome)
 npm run lint                               # check-syntax từng file + dead-imports (79 file)
 
 npm run login -- --status                  # ★ phiên nào sắp/đã hết hạn + gateway có đang chạy
@@ -63,6 +68,9 @@ npm run login -- --account <id>            # gateway UP: chụp từ Chrome debu
 npm run login -- --account <id> --curl curl.txt   # UP hoặc DOWN: nhập từ cURL (DOWN: ghi vault + lock)
 npm run live:accept -- --curl curl.txt     # test 1 turn thật (redacted)
 npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client thiếu
+
+# ai đang giữ port 18990 / cây process nào là thật (trước khi restart, xem B10):
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select ProcessId,ParentProcessId,CommandLine | Format-List"
 ```
 
 ### A.4 Bốn lỗi "kinh điển"
@@ -78,16 +86,22 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 ## B. VIỆC ĐANG DỞ (chỉ danh sách này là "phải làm")
 
+> **Bắt đầu từ đâu (session sau):** đọc **A** (trạng thái máy) → làm **B** theo thứ tự rẻ→đắt:
+> **B10** restart gateway (nạp B3 + `QUICK_MODEL_MAP` nếu đã thêm) → **B2** login `legend961` →
+> **B5** thêm env + restart → **B4** giãn lịch harvest → **B7** chỉ khi operator đã quyết.
+> **Đừng làm lại** B1/B3/B6/B8 (đã đóng, bằng chứng ở **D**).
+
 | # | Việc | Ai | Điều kiện xong |
 |---|---|---|---|
 | **B2** | **Login lại `acc_d7623d5b9cd7`** (legend961) — phiên WS hết hạn 05:30Z. Lưu ý đo được 2026-12-14: **quota API vẫn trả lời** cho account này (tier đọc được = `plus`) nhưng `workingSessionId`/WS đã chết ⇒ routing vẫn phải login | operator | `npm run login -- --status` báo còn ~12h cho account đó |
 | **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 4 phiên hết hạn trong ~32 phút (20:17Z · 20:18Z · 20:49Z), nên "cả pool trong skew" là ca thật; **B3 giờ đếm được số lần** nó xảy ra | operator | hạn các phiên rải đều trong ngày |
 | **B5** | **`modelStates` cần `QUICK_MODEL_MAP`** — tier **đã xong** (cả 4 = `plus`). Còn `unverified` vì thiếu map: turn test thật trả `us.anthropic.claude-sonnet-5-5` ≠ `quick-standard` ⇒ `markModelVerified` không chạy. **1 dòng env, không sửa code** (§29.2) | operator | `.env` có `QUICK_MODEL_MAP` (giá trị ở **D**) + restart ⇒ Admin → Models hiện `verified` |
 | **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: ≥10/10 mẫu thật, p95 < 240 s, R10-F sửa bằng văn bản |
-| **B10** | **Restart gateway** để nạp `sessionFallback` — process đang chạy được boot **trước** đợt này nên chưa có field: panel ghi `guard: unchanged.` và "No fallback since boot" (đọc phòng thủ, không vỡ) | operator | sau restart: Settings → Advanced có panel **Session-expiry fallback** |
+| **B10** | **Restart gateway** để nạp `sessionFallback` (B3) và `QUICK_MODEL_MAP` nếu có. Process đang chạy boot **trước** đợt này nên chưa có field: panel ghi `guard: unchanged.` + "No fallback since boot" (đọc phòng thủ, không vỡ). **Cách restart sạch:** xem cây process (lệnh ở A.3) → kill **process cha `start-all.mjs`** (nó tự hạ gateway + keeper) → kiểm lại không còn ai giữ 18990 → `npm start` trong **terminal của bạn** (đừng bật từ agent session: supervisor sống/chết theo terminal). ĐỪNG kill `src/gateway-server.mjs` (project khác) | operator | `/health` 200 + Settings → Advanced có panel **Session-expiry fallback** với `guard: 15 min.` |
 | B9 | `npm run test:extensions` chỉ kiểm *entry file tồn tại*, **không chạy** extension (§29.7) | tuỳ chọn | — |
 
-**Đã đóng đợt 2026-12-14** (bằng chứng ở **D**): **B1** (gateway + keeper UP) · **B3** (fallback stats lên diagnostics + panel + export) · **B6** (20 lần chạy, 0 retry) · **B8** (`origin/main` = `66953b1`).
+**Đã đóng đợt 2026-12-14** (bằng chứng ở **D**): **B1** (gateway + keeper UP) · **B3** (fallback stats lên diagnostics + panel + export) · **B6** (20 lần chạy, 0 retry) · **B8** (`origin/main` = `e8df440`).
+B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 phút**; nếu tái hiện **lần thứ 2** ⇒ mở lại code theo §29.2-1 (hiện chỉ có `--test-timeout` che thiệt hại).
 
 ---
 
