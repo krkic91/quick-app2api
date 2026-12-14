@@ -1,9 +1,9 @@
 # HANDOFF — trạng thái hiện tại của `quick-app2api`
 
-> Cập nhật cuối: **2026-12-13** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
+> Cập nhật cuối: **2026-12-14** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
 > 1 operator · Windows. **Live mode đã chạy thật** (turn thật, usage thật, quota thật).
 >
-> **File này CỐ Ý NGẮN** (~150 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
+> **File này CỐ Ý NGẮN** (~160 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
 > tranh luận lại**. Toàn bộ lịch sử (R10 → đợt hôm nay, §1–§34) nằm trong
 > [`HANDOFF_OLD.md`](HANDOFF_OLD.md).
 >
@@ -27,20 +27,21 @@
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
 | Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive` |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** trước khi phiên chết + **p99 latency**. Overview: badge đếm phiên sắp/đã hết hạn |
-| Log/Test | `npm test` **309/309** (18–19 s) · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED |
+| Log/Test | `npm test` **312/312** (18–19 s) · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED |
+| **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-13)
+### A.2 Máy này (đo 2026-12-14 14:34Z)
 
 ```
-gateway   : ⚠️ ĐANG TẮT (port 18990 không có listener) — xem B1
+gateway   : ✅ UP — `/health` 200 (18990), keeper 18993 trả 401 (đang chạy, cần token)
 data dir  : C:\Users\ciKrk\.quick-app2api
 accounts  : 4 · authState "4 signed-in" nhưng SỰ THẬT chỉ 3 còn dùng được:
-            acc_d7623d5b9cd7 (legend961)  → phiên ĐÃ HẾT HẠN 05:30Z  ← CẦN LOGIN
-            acc_1094cfbec688 (alphajump)  → còn ~11h   · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
-            acc_28bb7386cd64 (ai.usage)   → còn ~11h   · có Google SSO
-            acc_dc68f3bce1c7 (hn96)       → còn ~11.5h · có Google SSO
-git       : origin = github.com/krkic91/quick-app2api · main · b7f983b (2 commit CHƯA push)
-test      : 309/309 · lint 79 file · flake đã hết đỏ nhưng NGUYÊN NHÂN OS CHƯA RÕ (xem B6)
+            acc_d7623d5b9cd7 (legend961)  → phiên ĐÃ HẾT HẠN 05:30Z  ← CẦN LOGIN (B2)
+            acc_1094cfbec688 (alphajump)  → còn ~5.5h · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
+            acc_28bb7386cd64 (ai.usage)   → còn ~5.5h · có Google SSO
+            acc_dc68f3bce1c7 (hn96)       → còn ~6.0h · có Google SSO
+git       : origin = github.com/krkic91/quick-app2api · main · 66953b1 đã push (+1 commit local của đợt này)
+test      : 312/312 · lint 79 file · 20 lần chạy liên tiếp: 0 retry / 0 fail (B6) · flake không tái hiện
 ```
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
@@ -79,15 +80,14 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 | # | Việc | Ai | Điều kiện xong |
 |---|---|---|---|
-| **B1** | **`npm start`** — gateway đang TẮT. (Lần bàn giao trước tôi đã kill một cây process **do chính tôi vô tình tạo** bằng backtick trong commit message — xem C7.) | operator | `curl 127.0.0.1:18990/health` = 200, và log boot có dòng `TTL journal writes disabled` |
-| **B2** | **Login lại `acc_d7623d5b9cd7`** (legend961) — phiên hết hạn 05:30Z | operator | `npm run login -- --status` báo còn ~12h cho account đó |
-| **B3** | **`sessionFallbackStats` lên Admin UI** — hiện chỉ đọc được từ code/test. `{events, byAccount}` là số quyết định skew/harvest có đúng không | dev | 1 dòng trong `src/server.mjs` (diagnostics) + 1 dòng UI. **Cần mở băng `server.mjs`** |
-| **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 3/4 phiên đang hết hạn trong cùng ~40 phút, nên "cả pool trong skew" là ca thật | operator | hạn 4 phiên rải đều trong ngày |
+| **B2** | **Login lại `acc_d7623d5b9cd7`** (legend961) — phiên hết hạn 05:30Z, vẫn chưa login | operator | `npm run login -- --status` báo còn ~12h cho account đó |
+| **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 4 phiên hết hạn trong ~32 phút (20:17Z · 20:18Z · 20:49Z), nên "cả pool trong skew" là ca thật; **B3 giờ đếm được số lần** nó xảy ra | operator | hạn các phiên rải đều trong ngày |
 | **B5** | **Verify tier `legend961` / `hn96`** — vẫn `tier: unknown`, mọi `modelStates` `unverified` (§29.8) | operator | Admin → Models → test (cần `GATEWAY_ADMIN_PASSWORD`) |
-| **B6** | **Nguyên nhân OS của flake suite** — đã hết đỏ (0/31 lần) nhưng bộ đếm ghi **3 retry/2 sự cố** ở lần chạy cuối ⇒ hiện tượng còn. Cần đo: `--test-concurrency` 4 vs 8, `TIME_WAIT`, WFP/Defender | dev | `retried=0` trong ~20 lần chạy liên tiếp |
-| **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đang bị đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: cần **≥10/10 mẫu thật**, **p95 < 240 s**, và **R10-F sửa bằng văn bản** |
-| **B8** | **Push 2 commit local** (`b7f983b` CLI login · `b1e5d3c` tài liệu) | operator | `origin/main` = `b1e5d3c` |
+| **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: ≥10/10 mẫu thật, p95 < 240 s, R10-F sửa bằng văn bản |
+| **B10** | **Restart gateway** để nạp `sessionFallback` — process đang chạy được boot **trước** đợt này nên chưa có field: panel ghi `guard: unchanged.` và "No fallback since boot" (đọc phòng thủ, không vỡ) | operator | sau restart: Settings → Advanced có panel **Session-expiry fallback** |
 | B9 | `npm run test:extensions` chỉ kiểm *entry file tồn tại*, **không chạy** extension (§29.7) | tuỳ chọn | — |
+
+**Đã đóng đợt 2026-12-14** (bằng chứng ở **D**): **B1** (gateway + keeper UP) · **B3** (fallback stats lên diagnostics + panel + export) · **B6** (20 lần chạy, 0 retry) · **B8** (`origin/main` = `66953b1`).
 
 ---
 
@@ -110,7 +110,19 @@ npm run phase0:ws-audit -- quick.har       # browser gửi header gì mà client
 
 ---
 
-## D. ĐỢT 2026-12-13 ĐÃ LÀM GÌ (chi tiết: OLD §33, §34)
+## D. CÁC ĐỢT ĐÃ LÀM GÌ (chi tiết: OLD §33, §34)
+
+### Đợt 2026-12-14 — đóng B1, B3, B6, B8
+
+| Việc | Kết quả | Bằng chứng |
+|---|---|---|
+| **B3** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics`; panel **Session-expiry fallback** ở Settings → Advanced (bảng picks/account + đọc phòng thủ khi gateway cũ chưa có field); `export-diagnostics` **giữ con số, bỏ map `accountId`** | `test/unit/s34-fallback-diagnostics.test.mjs` — 3 ca: shape trước fallback · wiring sau một fallback thật · UI/export split |
+| **B6** | **20 lần chạy liên tiếp**: exit 0, `fail 0`, **0 dòng `fetchLoopback retried`**. `--test-concurrency` 4 vs 8 không khác nhau (~20 s cả hai) ⇒ không phải nghẽn song song. `TIME_WAIT` leo tới **~1360 rồi phẳng** (≪ 16384 port) ⇒ kiệt port không phải cơ chế. Hiện tượng **không tái hiện**; nguyên nhân OS vẫn chưa giải thích được, nhưng điều kiện "retried=0 trong ~20 lần" đã đạt | 20 log `/tmp/b6-run-1..20.log` của phiên này |
+| **B1 · B8** | gateway `/health` 200 + boot log có `TTL journal writes disabled`; keeper 18993 trả 401 (đang chạy). `origin/main` = `66953b1`, 0 commit chưa push trước đợt này | — |
+
+Bằng chứng cuối đợt này: `npm test` **312/312** · `npm run lint` OK **79 file** · `npm run ui:smoke` PASSED (export vẫn 15 key) · `/admin/api/diagnostics` của process CŨ trả `sessionFallback: undefined` (đúng: cần restart, B10).
+
+### Đợt 2026-12-13
 
 **14 commit** (12 đã push + 2 local: `b7f983b` CLI login, `b1e5d3c` tài liệu này). Ba nhóm việc:
 

@@ -2171,6 +2171,7 @@ function diagnosticsContent() {
       el('article', { class: 'pulse-card' },
         el('div', { class: 'pulse-head' }, el('span', {}, 'Pending cleanups')),
         el('div', { class: 'pulse-main' }, el('span', { class: 'pulse-value' }, String(diagnostics.pendingCleanups ?? 0))))),
+    sessionFallbackPanel(diagnostics),
     panel('Provider attempts', 'Aggregate counters only. No prompt or response text is stored.',
       body(models.length
         ? table(['Model', 'Attempts', 'OK', 'Failed', 'Retries', 'Output bytes'], models.map(([modelId, row]) => [
@@ -2181,6 +2182,46 @@ function diagnosticsContent() {
     panel('Raw snapshot', 'Uptime and runtime diagnostics.',
       body(el('pre', {}, JSON.stringify({ uptimeMs: telemetry.uptimeMs ?? null, models: telemetry.models ?? {}, runtime: diagnostics }, null, 2)))),
   ];
+}
+
+/**
+ * HANDOFF B3 / §34.15 — the session-expiry fallback counter, on screen.
+ *
+ * `planRetry` counts every request where EVERY eligible account was inside the 15-minute session skew
+ * and the pool therefore overruled the guard and used the longest-lived session instead (§34.14). Before
+ * this panel that number lived only in `sessionFallbackStats` and could be read only from a test, so the
+ * evidence for "is the skew wrong, or is the harvest schedule wrong?" never reached the operator.
+ *
+ * Two readings matter and this panel keeps them apart:
+ *  - `events` is the FREQUENCY (0 after a healthy day, non-zero after a bad one);
+ *  - `byAccount` is the CONCENTRATION. Every pick landing on one account means that account is being
+ *    harvested last; picks spread over the pool means the harvest schedule is the problem (HANDOFF B4).
+ * The session clock itself is NOT repeated here — Sessions owns that number (one source of truth).
+ *
+ * Everything is read defensively (`?? 0`, `?? {}`): the panel must render against an older gateway that
+ * does not send `sessionFallback` yet, because the UI can be open across a restart.
+ */
+function sessionFallbackPanel(diagnostics) {
+  const fallback = diagnostics.sessionFallback ?? {};
+  const events = Number(fallback.events ?? 0);
+  const skew = Number(fallback.skewMinutes ?? 0);
+  const picks = Object.entries(fallback.byAccount ?? {}).sort((a, b) => b[1] - a[1]);
+  const skewText = skew ? `${skew}-minute` : 'session';
+
+  return panel('Session-expiry fallback', events === 0
+    ? `No fallback since boot · guard: ${skew ? `${skew} min` : 'unchanged'}.`
+    : `${num(events)} request${events === 1 ? '' : 's'} served by the longest-lived session — the whole pool was inside the ${skewText} skew.`,
+  body(
+    picks.length
+      ? table(['Account', 'Fallback picks'], picks.map(([accountId, count]) => {
+        const label = (S.accounts ?? []).find((acc) => acc.accountId === accountId)?.label;
+        return [label ? el('span', {}, label, el('small', { class: 'muted' }, ` · ${accountId}`)) : mono(accountId), num(count)];
+      }), 'Session-expiry fallback picks per account')
+      : empty('No fallback needed', 'Every routed request found an account with more than the skew left on its session.'),
+    el('p', { class: 'muted' }, events > 0
+      ? 'Picks concentrated on one account mean that account is harvested last; picks spread across the pool mean the harvest schedule itself has to be spread out (HANDOFF B4).'
+      : 'A non-zero counter here — not a log line — is what decides whether the skew or the harvest schedule changes.'),
+  ));
 }
 
 /**
@@ -2263,7 +2304,20 @@ function diagnosticsExport() {
     counts: diagnosticCounts(),
     uptimeMs: telemetry.uptimeMs ?? null,
     telemetry,
-    diagnostics: S.diagnostics ?? {},
+    /**
+     * HANDOFF B3 — `sessionFallback` is the one diagnostics field keyed by `accountId`, and an accountId
+     * resolves straight to an operator identity in the vault. A bundle like this gets pasted into a chat
+     * window, so the export keeps the NUMBER (and how many accounts it touched) and drops the map — the
+     * same allow-list rule the rest of this payload follows.
+     */
+    diagnostics: {
+      ...(S.diagnostics ?? {}),
+      sessionFallback: {
+        events: S.diagnostics?.sessionFallback?.events ?? null,
+        skewMinutes: S.diagnostics?.sessionFallback?.skewMinutes ?? null,
+        accountsTouched: Object.keys(S.diagnostics?.sessionFallback?.byAccount ?? {}).length,
+      },
+    },
   };
 }
 

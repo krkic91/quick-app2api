@@ -4,9 +4,9 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { StateStore, CANONICAL_MODELS } from './gateway/state.mjs';
+import { StateStore, CANONICAL_MODELS, SESSION_SKEW_MS } from './gateway/state.mjs';
 import { AccountManager } from './gateway/accounts.mjs';
-import { AccountPool } from './gateway/pool.mjs';
+import { AccountPool, sessionFallbackStats } from './gateway/pool.mjs';
 import { QuickProvider } from './quick-provider.mjs';
 import { RequestResumption, computeResumptionKey, hashCanonicalBody } from './gateway/request-resumption.mjs';
 import { QuotaRefreshJobs } from './gateway/quota-refresh-jobs.mjs';
@@ -965,6 +965,21 @@ export function createGatewayServer({
             pendingCleanups: provider.pendingCleanups,
             globalInFlight: pool.globalInFlight,
             requestJournal: journal.snapshot(),
+            /**
+             * §34.15 / HANDOFF B3 — the session-expiry fallback counter, on screen instead of only in code.
+             *
+             * `planRetry` already counts every time the 15-minute skew had to be overruled (all accounts
+             * inside the skew ⇒ use the longest-lived one). That number is the evidence that decides
+             * whether the skew, the harvest schedule or both need to change, and it was only reachable by
+             * reading a test. Read straight from the exported object on purpose: no new state, no new
+             * bookkeeping, and it resets exactly when the process restarts (in-memory like the rest of the
+             * diagnostics block). `byAccount` is an accountId → count map, never a credential.
+             */
+            sessionFallback: {
+              events: sessionFallbackStats.events,
+              byAccount: { ...sessionFallbackStats.byAccount },
+              skewMinutes: Math.round(SESSION_SKEW_MS / 60_000),
+            },
           });
         }
 
