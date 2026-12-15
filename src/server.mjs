@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { loadLocalEnvFile } from './env-loader.mjs';
 import { StateStore, CANONICAL_MODELS, SESSION_SKEW_MS } from './gateway/state.mjs';
 import { AccountManager } from './gateway/accounts.mjs';
 import { AccountPool, sessionFallbackStats } from './gateway/pool.mjs';
@@ -1019,12 +1020,18 @@ export function createGatewayServer({
               cookieNames: names ?? [],
             };
           });
-          const stats = sessionVault ? await sessionVault.stats() : { stored: 0, expired: 0 };
+          const stats = sessionVault
+            ? await sessionVault.stats()
+            : { stored: 0, expired: 0, effectiveExpired: 0, expiringSoon: 0, unknownExpiry: 0 };
           return sendJson(res, 200, {
             available: Boolean(sessionVault),
             transportMode: transport?.mode ?? 'synthetic',
             stored: stats.stored,
             expired: stats.expired,
+            effectiveExpired: stats.effectiveExpired ?? 0,
+            expiringSoon: stats.expiringSoon ?? 0,
+            unknownExpiry: stats.unknownExpiry ?? 0,
+            serverNow: Date.now(),
             sessions: list,
           });
         }
@@ -1080,7 +1087,34 @@ export function createGatewayServer({
         }
 
         if (method === 'GET' && url.pathname === '/admin/api/accounts') {
-          return sendJson(res, 200, { accounts: accounts.listSafeAccounts() });
+          // Read-time join of vault session metadata (HANDOFF A). Never persisted, never mutates
+          // authState (C2/C3): `login_required` stays AWS-driven, while `sessionState` tells the UI
+          // whether the sealed session is still usable so an expired account cannot render "Live".
+          const accountsView = accounts.listSafeAccounts().map((account) => {
+            let described = null;
+            try {
+              described = sessionVault ? sessionVault.describe(account.accountId) : null;
+            } catch {
+              described = null;
+            }
+            if (!described?.stored) {
+              return {
+                ...account,
+                sessionStored: false,
+                sessionState: null,
+                sessionExpiresAt: null,
+                effectiveExpiresAt: null,
+              };
+            }
+            return {
+              ...account,
+              sessionStored: true,
+              sessionState: described.sessionState ?? 'unknown',
+              sessionExpiresAt: described.sessionExpiresAt ?? null,
+              effectiveExpiresAt: described.effectiveExpiresAt ?? null,
+            };
+          });
+          return sendJson(res, 200, { accounts: accountsView });
         }
 
         if (method === 'GET' && url.pathname === '/admin/api/accounts/login/status') {
@@ -1742,8 +1776,18 @@ export function createGatewayServer({
       );
     } catch (err) {
       if (!res.headersSent) {
-        return sendJson(res, err.status ?? 500, formatOpenAiErrorBody(err), {
+        const errorBody = formatOpenAiErrorBody(err);
+        if (Number.isFinite(err.retryAfterMs)) {
+          errorBody.error.retryAfterMs = err.retryAfterMs;
+          if (err.budget) errorBody.error.budget = err.budget;
+          if (Number.isFinite(err.used)) errorBody.error.used = err.used;
+          if (Number.isFinite(err.limit)) errorBody.error.limit = err.limit;
+        }
+        return sendJson(res, err.status ?? 500, errorBody, {
           ...(err.code === 'GENERATION_FAILED' ? { 'X-Should-Retry': 'false' } : {}),
+          ...(Number.isFinite(err.retryAfterMs)
+            ? { 'retry-after': String(Math.max(1, Math.ceil(err.retryAfterMs / 1000))) }
+            : {}),
         });
       }
       if (!res.writableEnded) res.end();
@@ -1756,31 +1800,6 @@ export function createGatewayServer({
   return server;
 }
 
-function loadLocalEnvFile(cwd = process.cwd()) {
-  const envPath = path.join(cwd, '.env');
-  let stat;
-  try {
-    stat = fs.lstatSync(envPath);
-  } catch {
-    return;
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) return;
-  const raw = fs.readFileSync(envPath, 'utf8');
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    if (process.env[key] !== undefined) continue;
-    let val = trimmed.slice(eq + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    process.env[key] = val;
-  }
-}
 /**
  * Pull every sealed browser session into RAM for the live transport (cookie + wsUrl).
  * Expired entries are skipped: `isAccountEligible` already excludes `reauth_required` accounts,

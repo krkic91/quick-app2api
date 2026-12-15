@@ -5,6 +5,7 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateProxyUrl } from './outbound-proxy.mjs';
+import { resolveSessionStatus } from '../quick-wire/session-status.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -239,9 +240,13 @@ export const SESSION_SKEW_MS = (() => {
  */
 export function isSessionExpiringSoon(record, { now = Date.now(), skewMs = SESSION_SKEW_MS } = {}) {
   if (!Number.isFinite(skewMs) || skewMs < 0) return false;
-  const expiresAt = Number(record?.credentials?.sessionExpiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt <= 0) return false;
-  return expiresAt - now <= skewMs;
+  // Shared predicate with the vault/UI (HANDOFF A): wrong-unit values (seconds/µs), 0, NaN and junk
+  // resolve to `unknown` ⇒ never skip; a real expiry inside the skew (including already-expired) skips.
+  const status = resolveSessionStatus(
+    { sessionExpiresAt: record?.credentials?.sessionExpiresAt },
+    { now, soonMs: skewMs },
+  );
+  return status.state === 'expired' || status.state === 'expiring';
 }
 
 export function isAccountEligible(record, {

@@ -24,10 +24,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadLocalEnvFile } from '../src/env-loader.mjs';
 import { readKeeperEndpoint, keeperStatus, keeperCancel } from '../src/gateway/keeper-client.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
+// HANDOFF B: start-all must read `<repo>/.env` before spawning with `{...process.env}` so keeper
+// overrides (QUICK_KEEPER_MAX_*) actually reach the sidecar, not just the gateway.
+loadLocalEnvFile(repoRoot);
 const dataDir = process.env.GATEWAY_DATA_DIR === 'none'
   ? null
   : (process.env.GATEWAY_DATA_DIR && process.env.GATEWAY_DATA_DIR.trim()) || path.join(os.homedir(), '.quick-app2api');

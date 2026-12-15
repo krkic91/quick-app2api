@@ -167,6 +167,12 @@ export function readKeeperConfig(env = process.env) {
   const token = readKeeperToken({ env });
   const modeRaw = String(env.QUICK_KEEPER_MODE ?? 'reactive').trim().toLowerCase();
   const mode = ['off', 'reactive'].includes(modeRaw) ? modeRaw : 'reactive';
+  const maxLaunchesPerHour = positiveInt(env.QUICK_KEEPER_MAX_LAUNCHES, 10, { min: 1, max: 120 });
+  const maxInteractiveLaunchesPerHour = positiveInt(env.QUICK_KEEPER_MAX_INTERACTIVE_LAUNCHES, 16, { min: 1, max: 120 });
+  const configuredTotal = positiveInt(env.QUICK_KEEPER_MAX_TOTAL_LAUNCHES, 24, { min: 1, max: 240 });
+  // The global ceiling is deliberately independent: configuring it below a sub-budget just makes
+  // it bind earlier (valid policy, e.g. total 5/h with interactive 16/h for a quiet host).
+  const maxTotalLaunchesPerHour = configuredTotal;
   return {
     url: keeperListenUrl(env),
     gateway: gatewayUrl(env),
@@ -194,7 +200,11 @@ export function readKeeperConfig(env = process.env) {
     pollMs: positiveInt(env.QUICK_KEEPER_POLL_MS, 20_000, { min: 5_000, max: 10 * 60_000 }),
     loginTimeoutMs: positiveInt(env.QUICK_KEEPER_LOGIN_TIMEOUT_MS, 5 * 60_000, { min: 30_000, max: 60 * 60_000 }),
     harvestTimeoutMs: positiveInt(env.QUICK_KEEPER_HARVEST_TIMEOUT_MS, 30_000, { min: 5_000, max: 5 * 60_000 }),
-    maxLaunchesPerHour: positiveInt(env.QUICK_KEEPER_MAX_LAUNCHES, 10, { min: 1, max: 120 }),
+    maxLaunchesPerHour: maxLaunchesPerHour,
+    maxInteractiveLaunchesPerHour,
+    maxTotalLaunchesPerHour,
+    maxInteractivePerAccountPerHour: positiveInt(env.QUICK_KEEPER_MAX_INTERACTIVE_PER_ACCOUNT, 4, { min: 1, max: 60 }),
+    maxTotalPerAccountPerHour: positiveInt(env.QUICK_KEEPER_MAX_PER_ACCOUNT, 6, { min: 1, max: 120 }),
     cooldownMs: positiveInt(env.QUICK_KEEPER_COOLDOWN_MS, 60_000, { min: 5_000, max: 60 * 60_000 }),
   };
 }

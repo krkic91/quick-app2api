@@ -60,6 +60,9 @@ export async function keeperCall(
     err.code = payload?.error?.code ?? 'KEEPER_REJECTED';
     err.status = res.status >= 500 ? 503 : res.status;
     err.retryAfterMs = payload?.error?.retryAfterMs ?? null;
+    if (payload?.error?.budget) err.budget = payload.error.budget;
+    if (Number.isFinite(payload?.error?.used)) err.used = payload.error.used;
+    if (Number.isFinite(payload?.error?.limit)) err.limit = payload.error.limit;
     // A 401 alone does not prove the KEEPER is listening: any other process squatting on the port
     // (HTTP.sys reservation, another dev server, a corporate proxy) also answers 401. Only the
     // keeper's own error envelope may be read as 'the sidecar is up but the token is wrong'

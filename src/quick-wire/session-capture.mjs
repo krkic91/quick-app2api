@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { validateQuickWsUrl } from './ws-endpoint.mjs';
+import { resolveSessionStatus } from './session-status.mjs';
 const VAULT_FILE = 'sessions.enc.json';
 const KEY_FILE = 'session.key';
 const ALGO = 'aes-256-gcm';
@@ -450,7 +451,12 @@ export class SessionVault {
   describe(accountId) {
     const record = this.#entries?.[accountId];
     if (!record) return { stored: false };
-    const expired = typeof record.expiresAt === 'number' && record.expiresAt <= this.now();
+    const now = this.now();
+    const expired = typeof record.expiresAt === 'number' && record.expiresAt <= now;
+    const status = resolveSessionStatus({
+      expiresAt: record.expiresAt,
+      sessionExpiresAt: record.sessionExpiresAt,
+    }, { now });
     return {
       stored: true,
       names: record.names ?? [],
@@ -458,7 +464,12 @@ export class SessionVault {
       // §25.4: expiry of `aws-ds-access-token` alone (≈12h), NOT the earliest expiry in the header
       // (that one is a 30-minute nonce). `null` = unknown, e.g. a session pasted as cURL.
       sessionExpiresAt: record.sessionExpiresAt ?? null,
-      sessionExpired: typeof record.sessionExpiresAt === 'number' && record.sessionExpiresAt <= this.now(),
+      sessionExpired: typeof record.sessionExpiresAt === 'number' && record.sessionExpiresAt <= now,
+      // One derived state for every UI surface + stats + readiness tests (HANDOFF A, 2026-12-15).
+      // `unknown` means "stored session, no usable timestamp" — distinct from `stored: false`.
+      sessionState: status.state,
+      effectiveExpiresAt: status.effectiveExpiresAt,
+      expirySource: status.expirySource,
       // Present only when a value was measured and REFUSED as implausible (<1h). Distinguishes
       // "saw 45 min, refused" from "know nothing" (§25.4 floor guard, Neon review R40b).
       sessionExpiryRejected: record.sessionExpiryRejected ?? null,
@@ -509,12 +520,32 @@ export class SessionVault {
 
   async stats() {
     await this.#loadEntries();
+    const now = this.now();
     const ids = Object.keys(this.#entries);
     const expired = ids.filter((id) => {
       const exp = this.#entries[id]?.expiresAt;
-      return typeof exp === 'number' && exp <= this.now();
+      return typeof exp === 'number' && exp <= now;
     });
-    return { stored: ids.length, expired: expired.length, accountIds: ids };
+    // `expired` above stays the legacy cookie-header count (contract compatibility). The effective
+    // counters below use the same predicate as describe()/UI so an expired keeper-harvested session
+    // (expiresAt null, sessionExpiresAt past) can no longer produce "0 expired".
+    let effectiveExpired = 0;
+    let expiringSoon = 0;
+    let unknownExpiry = 0;
+    for (const id of ids) {
+      const { state } = resolveSessionStatus(this.#entries[id] ?? {}, { now });
+      if (state === 'expired') effectiveExpired += 1;
+      else if (state === 'expiring') expiringSoon += 1;
+      else if (state === 'unknown') unknownExpiry += 1;
+    }
+    return {
+      stored: ids.length,
+      expired: expired.length,
+      effectiveExpired,
+      expiringSoon,
+      unknownExpiry,
+      accountIds: ids,
+    };
   }
 
   /** Pull the cookie into memory for one request; marks nothing and writes nothing. */

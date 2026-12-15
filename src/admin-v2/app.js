@@ -270,6 +270,10 @@ async function api(path, { method = 'GET', data, signal } = {}) {
     const err = new Error(payload?.error?.message ?? `HTTP ${res.status}`);
     err.status = res.status;
     err.code = payload?.error?.code ?? null;
+    if (Number.isFinite(payload?.error?.retryAfterMs)) err.retryAfterMs = payload.error.retryAfterMs;
+    if (payload?.error?.budget) err.budget = payload.error.budget;
+    if (Number.isFinite(payload?.error?.used)) err.used = payload.error.used;
+    if (Number.isFinite(payload?.error?.limit)) err.limit = payload.error.limit;
     throw err;
   }
   return payload;
@@ -421,7 +425,10 @@ function poolPulseGrid() {
 
   const total = accounts.length;
   const enabled = accounts.filter((a) => a.adminState === 'enabled').length;
-  const NEEDS_ATTENTION = (a) => a.authState === 'reauth_required' || a.authState === 'auth_error';
+  // Auth problems come from AWS (302/401); an expired session is a metadata forecast kept visibly
+  // distinct (HANDOFF A) — both deserve attention, neither may overwrite `authState` (C2).
+  const NEEDS_ATTENTION = (a) => a.authState === 'reauth_required' || a.authState === 'auth_error'
+    || a.sessionState === 'expired';
 
   const segments = total
     ? accounts.map((a) => el('span', {
@@ -474,6 +481,8 @@ function filteredAccounts() {
     if (S.accountStatus === 'enabled' && a.adminState !== 'enabled') return false;
     if (S.accountStatus === 'disabled' && a.adminState === 'enabled') return false;
     if (S.accountStatus === 'login_required' && a.authState === 'signed_in') return false;
+    // Keep `login_required` auth-only (C2); expired-session metadata gets its own filter.
+    if (S.accountStatus === 'session_expired' && a.sessionState !== 'expired') return false;
     if (!query) return true;
     return `${a.label ?? ''} ${a.accountId ?? ''}`.toLowerCase().includes(query);
   });
@@ -506,6 +515,11 @@ function quotaMinutesCard(a) {
 
 function accountCard(a, index) {
   const needsSignIn = a.authState === 'reauth_required' || a.authState === 'auth_error';
+  const sessionExpired = a.sessionStored === true && a.sessionState === 'expired';
+  const sessionExpiring = a.sessionStored === true && a.sessionState === 'expiring';
+  const sessionUnknown = a.sessionStored === true && a.sessionState === 'unknown';
+  // Teal "Live" is only truthful for a session whose state the backend actually knows is usable.
+  const showLive = a.browserSession && a.hasWsUrl && !sessionExpired && !sessionExpiring && !sessionUnknown;
   const tier = a.subscription?.confirmed ? a.subscription.tier : null;
   const inFlight = a.inFlight ?? 0;
   const cap = a.maxConcurrency ?? 2;
@@ -527,6 +541,20 @@ function accountCard(a, index) {
             el('div', { class: 'daily-identity-meta' },
               tier && el('span', { class: 'plan-pill' }, tier),
               needsSignIn && el('small', { class: 'identity-flag amber' }, 'Sign-in needed'),
+              // Metadata forecast from the vault (aws-ds-access-token TTL), NOT an AWS 302/401: keep
+              // the wording distinct so it can never be confused with `Sign-in needed` (C2).
+              sessionExpired && el('small', {
+                class: 'identity-flag amber',
+                title: 'Phiên đã quá hạn theo metadata cookie (aws-ds-access-token). Chưa phải AWS 302/401; routing đã soft-skip account này.',
+              }, 'Session expired'),
+              sessionExpiring && el('small', {
+                class: 'identity-flag amber',
+                title: 'Phiên sắp hết hạn (≤ 60 phút) theo metadata cookie.',
+              }, 'Expiring soon'),
+              sessionUnknown && el('small', {
+                class: 'identity-flag muted',
+                title: 'Có phiên trong vault nhưng không có timestamp hết hạn hợp lệ — không hiển thị là Live.',
+              }, 'Expiry unknown'),
         // Review R12-B: a sessionless account (created but never imported, or a keeper run that died
         // between create and 202) is a first-class state with its own action, not a dead end.
         !needsSignIn && a.hasSession === false
@@ -543,7 +571,7 @@ function accountCard(a, index) {
               ? btn('Sign in again', () => requestKeeperSignInPrimary(a.accountId), { class: 'compact primary' })
               : btn('Paste cURL', () => openAccountDetails(a), { class: 'compact quiet' }))
           : false,
-              a.browserSession && a.hasWsUrl && el('small', { class: 'identity-flag', style: 'color:var(--teal)' }, 'Live'),
+              showLive && el('small', { class: 'identity-flag', style: 'color:var(--teal)' }, 'Live'),
               a.browserSession && !a.hasWsUrl && el('small', { class: 'identity-flag amber' }, 'No wsUrl'),
               a.adminState !== 'enabled' && el('small', { class: 'identity-flag muted' }, 'Disabled'),
               el('span', { class: 'mono subtle' }, a.accountId)),
@@ -605,8 +633,19 @@ function metric(label, value, note, symbol = null, unit = '') {
     el('div', { class: 'metric-note' }, note ?? ''));
 }
 
+function isSessionUsable(entry) {
+  if (!entry?.stored || !entry?.hasWsUrl) return false;
+  if (entry.sessionState) return entry.sessionState === 'live' || entry.sessionState === 'expiring';
+  return !entry.expired; // older gateway payload without sessionState
+}
+
 function sessionStateLabel(entry) {
   if (!entry.stored) return ['none', 'amber'];
+  if (entry.sessionState === 'expired') return ['expired', 'rose'];
+  if (entry.sessionState === 'expiring') return ['expiring', 'amber'];
+  if (entry.sessionState === 'unknown') return ['expiry unknown', ''];
+  if (entry.sessionState === 'live') return ['live', 'teal'];
+  // Legacy fallback only when the gateway does not send `sessionState` (old process during a deploy).
   if (entry.expired) return ['expired', 'rose'];
   if (entry.hasWsUrl) return ['live', 'teal'];
   return ['cookie only', 'amber'];
@@ -740,7 +779,7 @@ function overviewPage() {
   const accounts = S.accounts ?? [];
   const transport = S.transport ?? { mode: S.upstreamMode };
   const sessions = S.sessions?.sessions ?? [];
-  const liveReady = sessions.filter((entry) => entry.stored && entry.hasWsUrl && !entry.expired).length;
+  const liveReady = sessions.filter((entry) => isSessionUsable(entry)).length;
   const enabled = accounts.filter((a) => a.adminState === 'enabled').length;
   const readiness = S.readiness ?? {};
   const diag = S.diagnostics ?? {};
@@ -838,33 +877,46 @@ function latencyP99() {
  * warning only on Sessions is a warning nobody sees — Overview stays green ("4 signed-in, 0 reauth")
  * right up to T-15', which is exactly the moment the operator stops looking.
  */
-function sessionsExpiringSoon(now = Date.now()) {
+function sessionsExpiringSoon() {
   return (S.sessions?.sessions ?? [])
-    .filter((entry) => Number.isFinite(Number(entry.sessionExpiresAt)))
-    .map((entry) => ({ entry, expiresAt: Number(entry.sessionExpiresAt) }))
-    .filter(({ expiresAt }) => expiresAt - now <= SESSION_WARNING_WINDOW_MS)
-    .sort((a, b) => a.expiresAt - b.expiresAt);
+    .filter((entry) => entry.sessionState === 'expired' || entry.sessionState === 'expiring')
+    .map((entry) => ({
+      entry,
+      expired: entry.sessionState === 'expired',
+      expiresAt: Number(entry.effectiveExpiresAt ?? entry.sessionExpiresAt),
+    }))
+    .sort((a, b) => {
+      const av = Number.isFinite(a.expiresAt) ? a.expiresAt : Number.POSITIVE_INFINITY;
+      const bv = Number.isFinite(b.expiresAt) ? b.expiresAt : Number.POSITIVE_INFINITY;
+      return av - bv;
+    });
 }
 
 function sessionExpiryWarning() {
-  const now = Date.now();
-  const soon = sessionsExpiringSoon(now);
+  const soon = sessionsExpiringSoon();
   const p99 = latencyP99();
   const p99Text = p99 === null ? 'chưa có mẫu request' : `${num(p99)} ms`;
   if (soon.length === 0) return null;
-  const dead = soon.filter(({ expiresAt }) => expiresAt - now <= 0);
-  const next = soon[0];
+  const dead = soon.filter(({ expired }) => expired);
+  const expiring = soon.filter(({ expired }) => !expired);
+  const labelOf = ({ entry }) => entry.label || entry.accountId;
+  const dateText = ({ entry, expiresAt }) => {
+    const at = Number.isFinite(expiresAt) ? expiresAt : entry.effectiveExpiresAt;
+    return `${labelOf({ entry })}${Number.isFinite(Number(at)) ? ` (${date(Number(at))})` : ''}`;
+  };
   return notice(
     [
       dead.length
-        ? `${dead.length} phiên ĐÃ hết hạn: ${dead.map(({ entry }) => entry.label || entry.accountId).join(', ')}. `
+        ? `${dead.length} phiên ĐÃ hết hạn theo metadata: ${dead.map(labelOf).join(', ')}. `
         : '',
-      `Sẽ hết hạn trong ≤ 60 phút: ${soon.map(({ entry, expiresAt }) => `${entry.label || entry.accountId} (${date(expiresAt)})`).join(' · ')}.`,
+      expiring.length
+        ? `Sắp hết hạn trong ≤ 60 phút: ${expiring.map(dateText).join(' · ')}. `
+        : '',
       ` Gateway đã ngừng dùng account sắp hết hạn (skew 15 phút), nên sẽ failover trước khi turn lỗi.`,
       ` p99 latency 1 turn: ${p99Text} — dùng số này để chỉnh QUICK_SESSION_SKEW_MS nếu cần.`,
       ` Làm mới: npm run live:bind -- --account <id>.`,
     ].join(''),
-    next.expiresAt - now <= 0 ? 'rose' : 'amber',
+    dead.length > 0 ? 'rose' : 'amber',
     { id: 'session-expiry-warning', role: 'status' },
   );
 }
@@ -873,10 +925,12 @@ function sessionExpiryWarning() {
 function overviewExpiryBadge() {
   const soon = sessionsExpiringSoon();
   if (soon.length === 0) return null;
-  const dead = soon.filter(({ expiresAt }) => expiresAt <= Date.now()).length;
+  const dead = soon.filter(({ expired }) => expired).length;
   const text = dead === soon.length
     ? `${dead} session(s) expired`
-    : `${soon.length} session(s) expiring${dead ? ` · ${dead} already dead` : ''}`;
+    : (dead
+      ? `${soon.length - dead} session(s) expiring · ${dead} already dead`
+      : `${soon.length} session(s) expiring`);
   return badge(text, dead ? 'rose' : 'amber', true, { id: 'overview-session-warning' });
 }
 
@@ -931,7 +985,8 @@ function sessionsPage() {
         body(el('div', { class: 'overview-status', id: 'sessions-overview' },
           badge(transportLabel(data.transportMode), data.transportMode === 'quick-live' ? 'teal' : 'amber'),
           el('span', {}, `${data.stored ?? 0} stored`),
-          el('span', {}, `${data.expired ?? 0} expired`),
+          el('span', {}, `${data.effectiveExpired ?? data.expired ?? 0} expired`),
+          data.expiringSoon ? el('span', {}, `${data.expiringSoon} expiring soon`) : false,
           el('span', {}, `${(data.sessions ?? []).filter((e) => e.hasWsUrl).length} with wsUrl`),
           badge(`keeper ${keeperStateLabel(S.keeper?.status?.state)}`, keeperTone(S.keeper?.status?.state), true)))),
       el('div', { class: 'row' },
@@ -1141,6 +1196,7 @@ function accountsPage() {
           ['enabled', 'Enabled'],
           ['disabled', 'Disabled'],
           ['login_required', 'Sign-in needed'],
+          ['session_expired', 'Session expired'],
         ], S.accountStatus, (value) => { S.accountStatus = value; updateContent({ focusId: 'account-status' }); }),
         // §33 / §30.6: this is NOT a filter. It picks the model the per-account "Test" button sends, and
         // it sits right next to the search box, so an operator read it as "filter by model". Visible label
@@ -1218,6 +1274,21 @@ const KEEPER_STATE_LABEL = {
 
 const keeperStateLabel = (state) => KEEPER_STATE_LABEL[state] ?? (state || 'unknown');
 const keeperTone = (state) => (state === 'live' ? 'teal' : state === 'needs_login' ? 'rose' : 'amber');
+
+/**
+ * Everything the keeper button needs to know BEFORE an account is created (review R11-A).
+ * Ordering matters: a blocked preflight must not leave a sessionless account behind.
+ */
+/** Human-readable keeper error incl. the rate-limit wait (HANDOFF B). */
+function keeperErrText(err) {
+  const code = err?.code ?? 'KEEPER';
+  const message = err?.message ?? 'unknown error';
+  const retryMs = Number(err?.retryAfterMs);
+  if (code === 'KEEPER_RATE_LIMITED' && Number.isFinite(retryMs) && retryMs > 0) {
+    return `${code} · ${message} (retry after ${date(Date.now() + retryMs)})`;
+  }
+  return `${code} · ${message}`;
+}
 
 /**
  * Everything the keeper button needs to know BEFORE an account is created (review R11-A).
@@ -1311,7 +1382,7 @@ async function armKeeper(ttlMs = 15 * 60 * 1000) {
     refresh().catch(() => {});
     return true;
   } catch (err) {
-    toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+    toast(`${keeperErrText(err)}`, 'rose');
     return false;
   }
 }
@@ -1636,7 +1707,7 @@ function keeperWaitForSession({ accountId, mode = UI_KEEPER_LOGIN_MODE, label = 
               settled = false;
               startPolling();
             } catch (err) {
-              toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+              toast(`${keeperErrText(err)}`, 'rose');
             }
           },
         });
@@ -1658,7 +1729,7 @@ function keeperWaitForSession({ accountId, mode = UI_KEEPER_LOGIN_MODE, label = 
         try {
           await api('/admin/api/keeper/refresh', { method: 'POST', data: { accountId, mode: 'refresh' } });
         } catch (err) {
-          await fail({ message: `${err.code ?? 'KEEPER'} · ${err.message}` });
+          await fail({ message: `${keeperErrText(err)}` });
           return;
         }
         mode = 'refresh';
@@ -1681,7 +1752,7 @@ function keeperWaitForSession({ accountId, mode = UI_KEEPER_LOGIN_MODE, label = 
                   await api('/admin/api/keeper/refresh', { method: 'POST', data: { accountId, mode } });
                   return true;
                 } catch (err) {
-                  toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+                  toast(`${keeperErrText(err)}`, 'rose');
                   return false;
                 }
               })();
@@ -1719,7 +1790,7 @@ function keeperWaitForSession({ accountId, mode = UI_KEEPER_LOGIN_MODE, label = 
                 settled = false;
                 startPolling();
               } catch (err) {
-                toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+                toast(`${keeperErrText(err)}`, 'rose');
               }
             },
           });
@@ -1787,7 +1858,7 @@ async function requestKeeperRefresh(accountId, mode = 'refresh') {
     keeperWaitForSession({ accountId, mode });
     return true;
   } catch (err) {
-    toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+    toast(`${keeperErrText(err)}`, 'rose');
     return false;
   }
 }
@@ -1844,7 +1915,7 @@ async function requestKeeperSignIn(accountId, mode = UI_KEEPER_LOGIN_MODE) {
     keeperWaitForSession({ accountId, mode, label });
     return true;
   } catch (err) {
-    toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+    toast(`${keeperErrText(err)}`, 'rose');
     return false;
   }
 }
@@ -1895,7 +1966,7 @@ function keeperRunBanner() {
         try {
           await api('/admin/api/keeper/cancel', { method: 'POST', data: {} });
           toast('Đã huỷ lượt keeper và tắt Chrome.', 'amber');
-        } catch (err) { toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose'); }
+        } catch (err) { toast(`${keeperErrText(err)}`, 'rose'); }
         S.keeperRunAccountId = null;
         S.keeperRunVisible = false;
         await refresh();
@@ -1919,7 +1990,12 @@ function keeperPanel() {
     ['Busy', status?.busy ? `${status.activeMode ?? 'busy'} · ${status.activeAccountId ?? '—'}` : 'idle'],
     ['Last success', status?.lastSuccessAt ? date(status.lastSuccessAt) : '—'],
     ['Last error', status?.lastError ? `${status.lastError.code} · ${date(status.lastError.at)}` : '—'],
-    ['Launches last hour', status ? String(status.launchesLastHour ?? 0) : '—'],
+    ['Launches last hour', status
+      ? `${status.launchesLastHour ?? 0} (auto ${status.autoLaunchesLastHour ?? 0} · interactive ${status.interactiveLaunchesLastHour ?? 0}${status.reservedInteractive ? ` · reserved ${status.reservedInteractive}` : ''})`
+      : '—'],
+    ['Launch limits', status?.limits
+      ? `auto ${status.limits.autoPerHour}/h · interactive ${status.limits.interactivePerHour}/h · total ${status.limits.totalPerHour}/h`
+      : '—'],
   ];
   return panel('Browser session automation', 'Sidecar riêng sở hữu Chrome (gateway không spawn process). Neon R10: reactive refresh, không "mỗi 5 phút".',
     el('div', { class: 'form-stack' },
@@ -1940,7 +2016,7 @@ function keeperPanel() {
               await api('/admin/api/keeper/cancel', { method: 'POST', data: {} });
               toast('Đã huỷ lượt keeper hiện tại.');
               await refresh();
-            } catch (err) { toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose'); }
+            } catch (err) { toast(`${keeperErrText(err)}`, 'rose'); }
           }, { class: 'compact danger' })
           : false,
         btn([icon('refresh'), 'Refresh status'], () => refresh(), { class: 'compact quiet' })))));
@@ -2574,9 +2650,9 @@ function openAddAccountDialog() {
     } catch (err) {
       if (accountId && !accepted) {
         // The rollback above may have failed; tell the operator how to recover instead of guessing.
-        toast(`${err.code ?? 'KEEPER'} · ${err.message} — account ${accountId} chưa có phiên, xoá hoặc dùng "Sign in again".`, 'rose');
+        toast(`${keeperErrText(err)} — account ${accountId} chưa có phiên, xoá hoặc dùng "Sign in again".`, 'rose');
       } else {
-        toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+        toast(`${keeperErrText(err)}`, 'rose');
       }
       await refresh();
     } finally {
@@ -2829,16 +2905,20 @@ async function loadSessionStatus(accountId, slot) {
           ? 'Phiên đã hết hạn (AWS trả 302/401) — bấm "Sign in again" hoặc dán cURL mới để làm mới. Bản sealed cũ vẫn nằm trong vault, không bị xoá.'
           : 'No session stored. Sign-in for AWS Quick is cookie based — copy the Cookie header from DevTools and import it below.'));
     } else {
-      const expired = state.expired === true;
+      const cookieExpired = state.expired === true;
+      const sessionState = state.sessionState
+        ?? (state.sessionExpired ? 'expired' : (cookieExpired ? 'expired' : 'unknown'));
       if (badge) {
-        badge.textContent = expired ? 'expired' : 'active';
-        badge.style.color = expired ? 'var(--rose)' : 'var(--teal)';
+        badge.textContent = sessionState === 'live' ? 'active' : sessionState;
+        badge.style.color = sessionState === 'live'
+          ? 'var(--teal)'
+          : (sessionState === 'expired' ? 'var(--rose)' : 'var(--amber)');
       }
       slot.append(el('dl', { class: 'definition' },
         el('dt', {}, 'Cookies'),
         el('dd', { class: 'mono' }, (state.names ?? []).join(', ') || '—'),
         el('dt', {}, 'Expires'),
-        el('dd', {}, expired ? `expired ${date(state.expiresAt)}` : (state.expiresAt ? date(state.expiresAt) : 'session cookie')),
+        el('dd', {}, cookieExpired ? `expired ${date(state.expiresAt)}` : (state.expiresAt ? date(state.expiresAt) : 'session cookie')),
         el('dt', {}, 'Session expires'),
         // §25.4: this is `aws-ds-access-token`, the cookie that actually ends the AWS session (≈12h).
         // "unknown" is a real answer: a session pasted as cURL carries no expiry at all.
@@ -2853,6 +2933,8 @@ async function loadSessionStatus(accountId, slot) {
               ? `unknown (saw ${state.sessionExpiryRejected.remainingMin} min at `
                 + `${date(state.sessionExpiryRejected.at)} — refused as implausible)`
               : 'unknown'))),
+        el('dt', {}, 'Session state'),
+        el('dd', {}, sessionState),
         el('dt', {}, 'Imported'),
         el('dd', {}, date(state.updatedAt)),
         el('dt', {}, 'WebSocket URL'),
@@ -2980,7 +3062,7 @@ async function loadSessionStatus(accountId, slot) {
               );
               paintProfileSize();
             } catch (err) {
-              toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+              toast(`${keeperErrText(err)}`, 'rose');
             }
           }, { class: 'compact quiet', title: 'Xoá cache/shader/crash data, giữ lại cookie SSO + device trust' }),
           btn('Delete Chrome profile', async () => {
@@ -2989,7 +3071,7 @@ async function loadSessionStatus(accountId, slot) {
               toast('Đã xoá profile Chrome của account này — lần đăng nhập sau sẽ bắt đầu sạch.', 'teal');
               await loadSessionStatus(accountId, slot);
             } catch (err) {
-              toast(`${err.code ?? 'KEEPER'} · ${err.message}`, 'rose');
+              toast(`${keeperErrText(err)}`, 'rose');
             }
           }, { class: 'compact quiet', title: 'Dùng khi Chrome đang đăng nhập nhầm AWS account' }),
           el('span', { class: 'muted small' }, 'Phiên đã lưu trong vault KHÔNG bị ảnh hưởng.')),

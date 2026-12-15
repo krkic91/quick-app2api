@@ -168,9 +168,10 @@ export function createKeeper({ config, deps = {} }) {
     mode,
     expectedUpstreamAccountId = null,
     boundUpstreamAccountIds = null,
+    budget = null,
+    ticket = false,
   }) {
-    state.begin({ accountId, mode });
-    cancelRequested = false;
+    state.begin({ accountId, mode, budget, ticket });
     lastRunHarvested = false;
     let handle = null;
     let cdp = null;
@@ -262,8 +263,11 @@ export function createKeeper({ config, deps = {} }) {
         // timeout when there is genuinely nothing to harvest.
         if (outcome.reason === 'timeout') {
           log('warn', 'keeper.seed_timeout', { accountId, timeoutMs: config.loginTimeoutMs });
+          state.fail({ code: 'KEEPER_SEED_TIMEOUT', reason: 'WINDOW_LEFT_OPEN', idp: false });
+          // A timeout after signing in still hands over a single-use harvest permit (HANDOFF B).
+          state.markSeedReady(accountId);
           return {
-            ...state.fail({ code: 'KEEPER_SEED_TIMEOUT', reason: 'WINDOW_LEFT_OPEN', idp: false }),
+            ...state.snapshot(),
             seedReady: true,
             nextAction: 'refresh',
             note: 'The sign-in window was left open past the timeout. If you already signed in, '
@@ -283,8 +287,11 @@ export function createKeeper({ config, deps = {} }) {
               + 'few seconds) and press Retry — your sign-in is not lost.',
           };
         }
+        state.fail({ code: 'KEEPER_SEED_READY', reason: 'LOGIN_WINDOW_CLOSED', idp: false });
+        // Reserve the harvest refresh slot so the post-seed launch cannot be rate-limited (HANDOFF B).
+        state.markSeedReady(accountId);
         return {
-          ...state.fail({ code: 'KEEPER_SEED_READY', reason: 'LOGIN_WINDOW_CLOSED', idp: false }),
+          ...state.snapshot(),
           seedReady: true,
           nextAction: 'refresh',
         };
@@ -553,19 +560,29 @@ export function createKeeper({ config, deps = {} }) {
     // An operator clicking "Retry / Sign in again" is a deliberate action: it bypasses the
     // 60s cooldown AND the failure backoff (review R12-2 — otherwise Retry bounced with
     // KEEPER_BACKOFF right after a timeout), but never bypasses "armed", "busy" or the hourly cap.
-    const manualCheck = state.canLaunch({ manual: true });
-    const blocking = ['KEEPER_NOT_ARMED', 'KEEPER_BUSY', 'KEEPER_RATE_LIMITED', 'KEEPER_NEEDS_LOGIN'];
+    // Classification is by entry path: every HTTP `/refresh` comes from the Admin UI / CLI, so it
+    // charges the interactive budget; the background poller calls runOnce() directly as `auto`.
+    // A post-seed harvest presents the single-use ticket reserved when the seed window closed.
+    const ticket = mode === 'refresh' && state.hasSeedTicket(accountId);
+    const manualCheck = state.canLaunch({ manual: true, accountId, budget: 'interactive', ticket });
     if (!manualCheck.ok) {
-      const err = new KeeperConflict(manualCheck.code, manualCheck.message, { retryAfterMs: manualCheck.retryAfterMs ?? null });
-      throw err;
-    }
-    const hardStop = state.canLaunch({ manual: false });
-    if (!hardStop.ok && blocking.includes(hardStop.code) && hardStop.code !== 'KEEPER_NEEDS_LOGIN') {
-      throw new KeeperConflict(hardStop.code, hardStop.message, { retryAfterMs: hardStop.retryAfterMs ?? null });
+      throw new KeeperConflict(manualCheck.code, manualCheck.message, {
+        retryAfterMs: manualCheck.retryAfterMs ?? null,
+        budget: manualCheck.budget ?? null,
+        used: manualCheck.used ?? null,
+        limit: manualCheck.limit ?? null,
+      });
     }
     // A manual run clears any leftover backoff so the next automatic attempt is not delayed by it.
     if (state.snapshot().nextAttemptAt !== null) state.clearBackoff();
-    running = runOnce({ accountId, mode, expectedUpstreamAccountId, boundUpstreamAccountIds }).catch((err) => {
+    running = runOnce({
+      accountId,
+      mode,
+      expectedUpstreamAccountId,
+      boundUpstreamAccountIds,
+      budget: 'interactive',
+      ticket,
+    }).catch((err) => {
       log('error', 'keeper.unhandled', { message: err.message });
       return state.snapshot();
     });
@@ -726,7 +743,7 @@ export function createKeeper({ config, deps = {} }) {
       if (!work?.enabled) return;
       const next = (work.accounts ?? []).find((entry) => entry?.accountId && entry?.needs);
       if (!next) return;
-      const check = state.canLaunch({ manual: false });
+      const check = state.canLaunch({ manual: false, accountId: next.accountId, budget: 'auto' });
       if (!check.ok) return;
       // An expired AWS sign-in must NOT be "fixed" with a background window (Neon R10-F).
       if (next.needs === 'reauth' && state.snapshot().state === 'needs_login') return;
@@ -736,6 +753,7 @@ export function createKeeper({ config, deps = {} }) {
         mode: 'refresh',
         expectedUpstreamAccountId: next.upstreamAccountId ?? null,
         boundUpstreamAccountIds: (work.accounts ?? []).map((a) => a.upstreamAccountId).filter(Boolean),
+        budget: 'auto',
       });
     } catch (err) {
       log('warn', 'keeper.poll_failed', { message: err.message });
@@ -878,7 +896,14 @@ export function createKeeperServer({ keeper, token, host = '127.0.0.1', port = 0
       const status = err.status ?? (err.code === 'KEEPER_BODY_TOO_LARGE' || err.code === 'KEEPER_BAD_JSON' ? 400 : 409);
       log('warn', 'keeper.http_error', { code: err.code ?? null, message: err.message });
       return send(res, status, {
-        error: { code: err.code ?? 'KEEPER_ERROR', message: err.message, retryAfterMs: err.retryAfterMs ?? null },
+        error: {
+          code: err.code ?? 'KEEPER_ERROR',
+          message: err.message,
+          retryAfterMs: err.retryAfterMs ?? null,
+          ...(err.budget ? { budget: err.budget } : {}),
+          ...(Number.isFinite(err.used) ? { used: err.used } : {}),
+          ...(Number.isFinite(err.limit) ? { limit: err.limit } : {}),
+        },
       });
     }
   });

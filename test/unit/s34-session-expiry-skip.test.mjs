@@ -284,13 +284,23 @@ test('§34.9: the Sessions warning fires only inside 60 minutes, and reads the j
   assert.doesNotMatch(appJs, /S\.requests\?\.requests/, 'there is no `requests.requests` in the journal payload');
   assert.match(appJs, /const SESSION_WARNING_WINDOW_MS = 60 \* 60_000;/, 'the warning window is 60 minutes, not the 15-minute routing skew');
 
-  // Run the SHIPPED helper rather than matching its text: the interesting part is the threshold logic.
+  // Since HANDOFF A (2026-12-15) the threshold lives in the backend `sessionState` predicate; the UI
+  // only renders that state and must no longer compare timestamps against the browser clock.
   const start = appJs.indexOf('const SESSION_WARNING_WINDOW_MS');
   const end = appJs.indexOf('function sessionsPage()');
   assert.ok(start > -1 && end > start, 'the warning helpers must sit immediately before sessionsPage()');
   const body = appJs.slice(start, end);
-  assert.match(body, /expiresAt - now <= SESSION_WARNING_WINDOW_MS/, 'the threshold must be inclusive');
-  assert.match(body, /expiresAt - now <= 0/, 'already-dead sessions must be called out separately (rose, not amber)');
+  // only renders that state and must no longer compare timestamps against the browser clock.
+  assert.match(body, /entry\.sessionState === 'expired' \|\| entry\.sessionState === 'expiring'/,
+    'the warning reads the backend sessionState');
+  assert.match(body, /expired: entry\.sessionState === 'expired'/,
+    'already-dead sessions stay distinct from expiring ones (rose, not amber)');
+  assert.doesNotMatch(body, /Date\.now\(\)/, 'no browser-clock expiry math in the warning helpers');
+
+  // ...and the one shared predicate keeps both boundaries inclusive (expired <= now, expiring <= soon).
+  const statusSource = await fsp.readFile(path.join(repoRoot, 'src/quick-wire/session-status.mjs'), 'utf8');
+  assert.match(statusSource, /effectiveExpiresAt <= now\) state = 'expired'/, 'expired boundary is inclusive');
+  assert.match(statusSource, /effectiveExpiresAt - now <= soonMs\) state = 'expiring'/, 'expiring boundary is inclusive');
 });
 
 /* ------------------- review §34.12: every path that writes a session, not just the two happy ones ---- */

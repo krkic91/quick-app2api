@@ -37,6 +37,8 @@ export const CHECKED_FILES = [
   'src/quick-wire/protocol-profile.mjs',
   'src/quick-wire/live-wire.mjs',
   'src/quick-wire/session-capture.mjs',
+  'src/quick-wire/session-status.mjs',
+  'src/env-loader.mjs',
   'src/quick-wire/cbor.mjs',
   'src/quick-wire/eventstream.mjs',
   'src/quick-wire/ws-client.mjs',

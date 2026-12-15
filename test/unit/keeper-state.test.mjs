@@ -30,7 +30,7 @@ test('keeper state: refuses to launch unless armed, and never two browsers at on
   assert.throws(() => state.begin({ accountId: 'acc-2', mode: 'refresh' }), KeeperConflict);
 });
 
-test('keeper state: cooldown + hourly ceiling protect AWS from a reload loop (review R10-C)', () => {
+test('keeper state: cooldown + auto hourly ceiling protect AWS from a reload loop (review R10-C)', () => {
   const t = clock();
   const state = createKeeperState({ now: t.now, armed: true, cooldownMs: 60_000, maxLaunchesPerHour: 3 });
 
@@ -39,16 +39,19 @@ test('keeper state: cooldown + hourly ceiling protect AWS from a reload loop (re
   assert.equal(state.canLaunch().code, 'KEEPER_COOLDOWN');
   assert.equal(state.canLaunch({ manual: true }).ok, true, 'an operator click still wins');
 
-  // Spend the hourly budget.
-  for (let i = 0; i < 3; i += 1) {
+  // Spend the rest of the AUTO hourly budget (the first launch already counted).
+  for (let i = 0; i < 2; i += 1) {
     t.advance(61_000);
-    if (state.snapshot().busy) state.cancel();
     state.begin({ accountId: 'acc-1', mode: 'refresh' });
+    state.succeed({ accountId: 'acc-1', cookieNames: ['a'], hasWsUrl: true });
   }
-  state.cancel();
   t.advance(61_000);
   assert.equal(state.canLaunch().code, 'KEEPER_RATE_LIMITED');
-  assert.equal(state.canLaunch({ manual: true }).code, 'KEEPER_RATE_LIMITED', 'manual cannot bypass the ceiling');
+  // HANDOFF B: manual/interactive sign-ins have their own hourly budget; a full auto loop must not
+  // block the operator (and vice versa the auto budget must not be spendable by clicking a button).
+  assert.equal(state.canLaunch({ manual: true }).ok, true, 'auto ceiling does not block interactive launches');
+  assert.equal(state.snapshot().autoLaunchesLastHour, 3);
+  assert.equal(state.snapshot().interactiveLaunchesLastHour, 0);
   // An hour later the budget is back.
   t.advance(60 * 60 * 1000);
   assert.equal(state.canLaunch().ok, true);

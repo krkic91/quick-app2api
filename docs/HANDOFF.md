@@ -23,31 +23,32 @@
 | OpenAI API | `/v1/chat/completions` (stream + non-stream), `/v1/responses`, `/v1/models` |
 | MCP | `POST /mcp` (3 tool: `ask_quick`, `quick_research`, `quick_quota`) + stdio bridge |
 | Model → tier | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→alias `quick-pro`. Đo thật: 3 tier = **sonnet / opus** và `fast`=haiku **không có đường qua API** (§27.6, §29.9). **2026-12-14: cả 4 account = `plus`** (`source: official`, đo qua quota API) |
-| Session | Cookie `aws-ds-access-token`, **TTL đúng 12.0h**. `sessionExpiresAt` persist trong vault + hiện ở trang Sessions |
+| Session | Cookie `aws-ds-access-token`, **TTL đúng 12.0h**. `sessionExpiresAt` persist trong vault; `describe()` trả `sessionState` (`unknown\|live\|expiring\|expired`) + `effectiveExpiresAt`, dùng chung cho UI/API/`/ready` (HANDOFF A, 2026-12-15) |
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
-| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive` |
-| Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** trước khi phiên chết + **p99 latency**. Overview: badge đếm phiên sắp/đã hết hạn |
-| Log/Test | `npm test` **312/312** (18.5 s, có `--test-timeout=120000`: test treo ⇒ fail ngay) · `npm run lint` OK **79 file** · `npm run test:extensions` **5/5 chạy thật in-process** (B9, synthetic, offline) · `npm run ui:smoke` PASSED (đo 2026-12-14) |
+| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15) |
+| Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** + p99 latency; bảng/card dùng `sessionState` nên phiên hết hạn hiện **Session expired** (khác "Sign-in needed" của AWS 302/401), có filter **Session expired**; unknown hiện "Expiry unknown" (không teal Live) |
+| Log/Test | `npm test` **327/327** (18.2 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-15 03:21–03:26Z)
+### A.2 Máy này (đo 2026-12-15 04:26–04:29Z)
 ```
-gateway   : ✅ UP — `/health` 200 (18990) sau restart 2026-12-15 03:26Z (server pid 1416, cha `start-all.mjs` 3508);
-            keeper 18993 : authOk=true, armed=true, mode=reactive (pid 14340)
+gateway   : ✅ UP — `/health` 200 (18990) sau restart 2026-12-15 04:26Z (server pid 5356, cha `start-all.mjs` 7700);
+            keeper 18993 : authOk=true, armed=true, mode=reactive (pid 14200) · launchesLastHour=0
+            limits    : auto 10/h · interactive 16/h · total 24/h · per-account 4/6/h
 data dir  : C:\Users\ciKrk\.quick-app2api
-accounts  : 4 · **cả 4 tier = `plus`** (quota API 2026-12-14, `source: official`) · **CẢ 4 PHIÊN ĐÃ HẾT HẠN**:
-            acc_d7623d5b9cd7 (legend961)  → hết hạn 2026-12-14 05:30Z
-            acc_1094cfbec688 (alphajump)  → hết hạn 2026-12-14 20:17Z · KHÔNG có Google SSO (dùng AWS directory session 30 ngày)
-            acc_28bb7386cd64 (ai.usage)   → hết hạn 2026-12-14 20:18Z · có Google SSO
-            acc_dc68f3bce1c7 (hn96)       → hết hạn 2026-12-14 20:49Z · có Google SSO
-            ⇒ `npm run login -- --status` báo **4 account cần login**; `/ready` ready=false, eligibleAccounts=0
-            modelStates: cả 4 vẫn `unverified` — `.env` đã có `QUICK_MODEL_MAP` (B5 xong) nhưng cần
-            1 turn thật thành công để `markModelVerified` chạy ⇒ chờ B2 login
-process   : cặp thật = `scripts/start-all.mjs` → `src/server.mjs` + `scripts/keeper.mjs` (xem cây ở A.3);
-            restart sạch 2026-12-15 03:26Z: 1 cây duy nhất, không còn `npm start` mồ côi;
+accounts  : 4 · **cả 4 tier = `plus`** (quota API 2026-12-14) · **3 LIVE + 1 EXPIRED**:
+            acc_1094cfbec688 (alphajump) live → 2026-12-15 15:35:46Z
+            acc_28bb7386cd64 (ai.usage)  live → 2026-12-15 15:38:16Z
+            acc_d7623d5b9cd7 (legend961) live → 2026-12-15 15:40:00Z
+            acc_dc68f3bce1c7 (hn96)      EXPIRED 2026-12-14 20:49:49Z ← CẦN LOGIN (B2)
+            `/ready`: ready=true, eligibleAccounts=3, verifiedAccounts=3
+            `sessionState`: 3 live · 1 expired (`effectiveExpired:1`, legacy `expired:0`)
+            hn96 vẫn `authState: signed_in` (C2) nhưng Accounts/Sessions hiện **Session expired** + filter riêng
+            modelStates: 3 account live verified quick-standard + quick-pro; quick-research unverified (alias); hn96 chưa verify
+process   : cặp thật = `scripts/start-all.mjs` (7700) → `src/server.mjs` (5356) + `scripts/keeper.mjs` (14200);
             1 process `src/gateway-server.mjs` của **project KHÁC** (pid 6768) — ĐỪNG kill cái đó
-git       : origin = github.com/krkic91/quick-app2api · main · commit đợt 2026-12-15 bên dưới (xem `git log -1`)
-test      : 312/312 (18.5 s) · lint 79 file · test:extensions 5/5 · B6 vẫn xanh (20 lần chạy liên tiếp 2026-12-14)
+git       : origin = github.com/krkic91/quick-app2api · main · commit đợt 2026-12-15 (A+B) bên dưới (xem `git log -1`)
+test      : 327/327 (18.2 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
 ```
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
@@ -60,10 +61,10 @@ test      : 312/312 (18.5 s) · lint 79 file · test:extensions 5/5 · B6 vẫn 
 cd D:\1_Project\gemini-app2api\quick-app2api
 npm start                                  # gateway 18990 + keeper 18993 (một lệnh, cả hai)
 npm run gateway                            # chỉ gateway (test / mcp:smoke / troubleshoot)
-npm test                                   # 312 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
+npm test                                   # 327 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
 npm run test:prerelease                    # lint + test + extension check
 npm run ui:smoke                           # harness CDP: 9 route + Esc + export payload + panel B3 (~40 s, cần Chrome)
-npm run lint                               # check-syntax từng file + dead-imports (79 file)
+npm run lint                               # check-syntax từng file + dead-imports (81 file / 80 import)
 
 npm run login -- --status                  # ★ phiên nào sắp/đã hết hạn + gateway có đang chạy
 npm run login -- --account <id>            # gateway UP: chụp từ Chrome debug port (delegate live:bind)
@@ -88,23 +89,23 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='no
 
 ## B. VIỆC ĐANG DỞ (chỉ danh sách này là "phải làm")
 
-> **Bắt đầu từ đâu (session sau):** đọc **A** (trạng thái máy) → làm **B** theo thứ tự rẻ→đắt:
-> **Bắt đầu từ đâu (session sau):** đọc **A** (trạng thái máy) → **B2** login lại 4 account (rải ≥3h/account,
-> B4) → chạy 1 turn thật mỗi account để `modelStates` tự chuyển `verified` (B5) → **B7** chỉ khi operator đã quyết
-> (đóng băng `src/keeper/`). **Đừng làm lại** B1/B3/B5/B6/B8/B9/B10 (đã đóng, bằng chứng ở **D**).
+> **Bắt đầu từ đâu (session sau):** đọc **A** → **B2** login `hn96` (3 account còn lại live tới ~15:35–15:40Z;
+> keeper budget đã reset nên login được ngay) → 1 turn thật để verify model cho hn96 → **B4** login giãn
+> ≥3h/account → **B7** chỉ khi operator đã quyết (đóng băng `src/keeper/`). **Đừng làm lại** HANDOFF A/B +
+> B1/B3/B5/B6/B8/B9/B10 (đã đóng, bằng chứng ở **D**).
 
 | # | Việc | Ai | Điều kiện xong |
 |---|---|---|---|
-| **B2** | **Login lại cả 4 account** — sau 12h TTL, 2026-12-15 03:21Z `npm run login -- --status` báo **cả 4 EXPIRED** (xem A.2). Quota API vẫn trả lời nhưng WS đã chết ⇒ phải login mới. **Login cách nhau ≥3h/account** (B4) | operator | `npm run login -- --status` báo còn ~12h cho các account đã login |
+| **B2** | **Login lại `acc_dc68f3bce1c7` (hn96)** — EXPIRED 2026-12-14 20:49:49Z. 3 account khác đã login lại 03:37–03:40Z (live tới 15:35–15:40Z). Keeper đã fix budget nên không còn `KEEPER_RATE_LIMITED` khi login account thứ 4 | operator | `npm run login -- --status` báo còn ~12h cho hn96 |
 | **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 4 phiên hết hạn trong ~32 phút (20:17Z · 20:18Z · 20:49Z Dec 14), nên "cả pool trong skew" là ca thật; **B3 giờ đếm được số lần** nó xảy ra. Làm ngay khi login lại B2 | operator | hạn các phiên rải đều trong ngày |
-| **B5** | ✅ **ENV XONG 2026-12-15** — `.env` (gitignored) đã có `QUICK_MODEL_MAP` (sonnet→quick-standard, opus→quick-pro), gateway đã restart nạp; `/admin/api/models.upstreamModelMap` đúng, `modelAttribution: relaxed`. `modelStates` còn `unverified` **chỉ vì cả 4 phiên hết hạn** (chưa có turn thật để `markModelVerified`) | operator (B2) | sau B2 login + 1 turn thật/account ⇒ Admin → Models hiện `verified` |
+| **B5** | ✅ **XONG 2026-12-15** — `.env` có `QUICK_MODEL_MAP` (sonnet→quick-standard, opus→quick-pro); 3 account live đã `verified` quick-standard + quick-pro; `quick-research` vẫn `unverified` (alias của quick-pro — đúng thiết kế); hn96 chưa verify vì phiên hết hạn | operator (B2) | login hn96 + 1 turn thật ⇒ verified |
 | **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: ≥10/10 mẫu thật, p95 < 240 s, R10-F sửa bằng văn bản |
-| **B10** | ✅ **ĐÓNG 2026-12-15 03:26Z** — cặp `start-all.mjs` restart sạch (nền), nạp `sessionFallback` + `QUICK_MODEL_MAP`. Kiểm chứng: `/health` 200 · `/ready` keeper authOk · `GET /admin/api/diagnostics.sessionFallback` = `{events:0, byAccount:{}, skewMinutes:15}` · keeper `armed/reactive`. Chỉ chạy lại: kill cây `start-all.mjs` rồi `Start-Process node scripts/start-all.mjs`; ĐỪNG kill `src/gateway-server.mjs` (project khác) | done | — |
+| **B10** | ✅ **ĐÓNG 2026-12-15 04:26Z** — restart sạch nạp HANDOFF A+B (sessionFallback + `QUICK_MODEL_MAP` + keeper budgets): `start-all.mjs` 7700 → server 5356 + keeper 14200. `/health` 200 · `/ready` keeper authOk · `sessionFallback` có trên diagnostics · keeper `armed/reactive` + `limits` mới. Chỉ chạy lại: kill cây `start-all.mjs` rồi `Start-Process node scripts/start-all.mjs`; ĐỪNG kill `src/gateway-server.mjs` (project khác) | done | — |
 | ~~B9~~ | ✅ **ĐÓNG 2026-12-15** — `scripts/check-extensions.mjs` giờ import + **chạy thật** cả 5 extension in-process (synthetic): pi stream · opencode/openclaw models · mcp `tools/list` · cli help+ask | done | — |
 
 **Đã đóng đợt 2026-12-14** (bằng chứng ở **D**): **B1** (gateway + keeper UP) · **B3** (fallback stats lên diagnostics + panel + export) · **B6** (20 lần chạy, 0 retry) · **B8** (`origin/main` = `e8df440`).
 
-**Đã đóng đợt 2026-12-15** (bằng chứng ở **D**): **B5** (`.env` + restart nạp map) · **B10** (restart sạch 03:26Z, diagnostics có `sessionFallback`) · **B9** (`test:extensions` chạy thật 5/5). **B2 vẫn mở**: cả 4 phiên đã hết hạn — cần operator login.
+**Đã đóng đợt 2026-12-15** (bằng chứng ở **D**): **HANDOFF A** (session state thống nhất: expired hiện đúng trên UI/API/`/ready`) · **HANDOFF B** (keeper budgets auto 10 / interactive 16 / total 24 / per-account 4-6 + seed ticket + `.env` loader tới keeper) · **B5** (`modelStates` verified 3 account live) · **B9** (`test:extensions` chạy thật 5/5) · **B10** (restart sạch 04:26Z). **B2 vẫn mở**: chỉ còn `hn96` expired — keeper đã reset budget, login được ngay.
 B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 phút**; nếu tái hiện **lần thứ 2** ⇒ mở lại code theo §29.2-1 (hiện chỉ có `--test-timeout` che thiệt hại).
 
 ---
@@ -129,6 +130,17 @@ B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 ph�
 ---
 
 ## D. CÁC ĐỢT ĐÃ LÀM GÌ (chi tiết: OLD §33, §34)
+
+### Đợt 2026-12-15 (tiếp) — HANDOFF A + B: session truth + keeper launch budgets
+
+| Việc | Kết quả | Bằng chứng |
+|---|---|---|
+| **A — session truth** | `src/quick-wire/session-status.mjs` (`resolveSessionStatus`: epoch-ms 1e12..1e13, `effectiveExpiresAt = min(valid)`, state `unknown/live/expiring/expired` boundary inclusive). Vault `describe()` thêm `sessionState/effectiveExpiresAt/expirySource`; `stats()` thêm `effectiveExpired/expiringSoon/unknownExpiry` (legacy `expired` giữ nguyên); `hydrate()` không đổi (C4). `/admin/api/sessions` + `/admin/api/accounts` join metadata read-only (`sessionStored/sessionState/...`), `authState` không đổi (C2), không persist (C3). `isSessionExpiringSoon` dùng chung predicate; UI đọc `sessionState` (expired/expiring/unknown/live), card hiện **Session expired** (khác "Sign-in needed"), thêm filter **Session expired**, bỏ `Date.now` khỏi warning helper | `test/unit/session-state-display.test.mjs` (6 test). Runtime 04:26Z: hn96 `sessionState:"expired"`, `effectiveExpired:1`, legacy `expired:0`, `authState:"signed_in"`, `/ready eligibleAccounts=3` · `ui:smoke PASSED` · mutation `<=`→`<` và account join trả `'live'` ⇒ test FAIL |
+| **B — keeper budgets** | `src/keeper/state.mjs`: bucket auto 10/h (`QUICK_KEEPER_MAX_LAUNCHES`), interactive 16/h (`QUICK_KEEPER_MAX_INTERACTIVE_LAUNCHES`), total 24/h (`QUICK_KEEPER_MAX_TOTAL_LAUNCHES`), per-account interactive 4 / total 6 (`QUICK_KEEPER_MAX_INTERACTIVE_PER_ACCOUNT`, `QUICK_KEEPER_MAX_PER_ACCOUNT`); seed reserve 2 slot + `seedTicket` single-use 5' cho harvest; `requestRefresh` (HTTP/UI/CLI) = interactive, `tick()` = auto; `retryAfterMs` + budget/used/limit + message phút; gateway trả `retryAfterMs` + header `Retry-After` giây; UI toast có giờ thử lại. `src/env-loader.mjs` dùng chung cho `server.mjs`/`start-all.mjs`/`scripts/keeper.mjs` (process.env thắng). Invalid env/limits fallback về default | `test/unit/keeper-launch-budgets.test.mjs` (9 test); keeper status sau restart: limits đúng, `launchesLastHour=0`; mutation: `reserveHarvest` need 2→1, tắt ticket bypass, `requestRefresh` budget interactive→auto, `.env` override `process.env` ⇒ cả 4 bị test bắt |
+| **Key audit** | Quét tracked files: **không có key/token/mật khẩu thật hardcode**. Chỉ có generator `qk_live_` (`security.mjs`), fixture dummy trong test (`password: 'a-very-long-admin-password'`, `AKIAIOSFODNN7EXAMPLE` cho test redaction), placeholder trong `.env.example`; không track `.env`/curl/HAR/cookie. `.env` local (gitignored) chỉ có `QUICK_MODEL_MAP`; vault + credentials ở ngoài repo `~/.quick-app2api` | `git ls-files` + grep patterns secret |
+| **Review** | Neon + Opus 5.5 review cả proposal và implementation; đã xử lý: shared predicate + no browser clock, ticket single-use + reserve harvest, invalid limits clamp (0/NaN/negative), global cap không bị clamp lên, `Retry-After` giây, ticket vẫn qua armed/busy, `waitForCapacity` tính đủ `need` slot | ghi ở trên |
+
+Bằng chứng cuối đợt: `npm test` **327/327** (18.2 s) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5** · `npm run ui:smoke` **PASSED** 2026-12-15 · gateway/keeper chạy code mới (restart 04:26Z, 3 phiên live, hn96 hiện **Session expired** đúng).
 
 ### Đợt 2026-12-15 — đóng B5, B10, B9
 
