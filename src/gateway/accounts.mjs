@@ -282,15 +282,35 @@ export class AccountManager {
         // reused by a second process (IdP reuse-detection would revoke the whole family).
         const refreshOnce = async () => {
           const latest = (await this.stateStore?.loadCredentials?.(accountId)) ?? null;
+          // Vault is the single source of truth for the expiry (C3); `latest` from credentials.json
+          // never carries it. Read the vault metadata when available so an out-of-band re-login is
+          // picked up instead of being masked by a stale RAM mirror.
+          let vaultMeta = null;
+          try {
+            vaultMeta = this.sessionVault?.describe?.(accountId) ?? null;
+          } catch {
+            vaultMeta = null;
+          }
+          const vaultStored = vaultMeta?.stored === true;
+          const numOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+          const vaultExpiry = vaultStored ? numOrNull(vaultMeta.sessionExpiresAt) : null;
+          const ramExpiry = numOrNull(record.credentials?.sessionExpiresAt);
+          const latestExpiry = numOrNull(latest?.sessionExpiresAt);
+          // Precedence: value returned by the refresh itself, then vault, then disk latest, then RAM.
+          const pickSessionExpiresAt = (explicit) => numOrNull(explicit)
+            ?? vaultExpiry
+            ?? latestExpiry
+            ?? ramExpiry;
+
           if (latest?.refreshToken && latest.refreshToken !== record.credentials.refreshToken) {
-            // Another process already rotated the token: adopt it instead of calling the IdP. Keep
-            // the RAM expiry mirror when the on-disk credentials (C3) do not carry it.
+            // Another process already rotated the token: adopt it instead of calling the IdP. The
+            // expiry is still resolved from the vault/RAM because credentials.json strips it (C3).
             return {
               adopted: true,
               credentials: {
                 ...record.credentials,
                 ...latest,
-                sessionExpiresAt: latest?.sessionExpiresAt ?? record.credentials?.sessionExpiresAt ?? null,
+                sessionExpiresAt: pickSessionExpiresAt(latest?.sessionExpiresAt),
               },
             };
           }
@@ -302,18 +322,14 @@ export class AccountManager {
           // account that ever refreshed a provider token (fail-OPEN — back to routing to a dead session).
           // 2026-12-16 regression: `latest` comes from credentials.json, where C3 strips
           // `sessionExpiresAt`; taking the expiry only from `latest` wrote `null` into the RAM
-          // mirror and made an EXPIRED session look "unknown ⇒ eligible" in /ready. Prefer an
-          // explicit value from latest, then the in-memory record mirror.
-          const baseCredentials = latest ?? record.credentials;
-          const preservedSessionExpiresAt = baseCredentials?.sessionExpiresAt
-            ?? record.credentials?.sessionExpiresAt
-            ?? null;
+          // mirror and made an EXPIRED session look "unknown ⇒ eligible" in /ready. A refresh that
+          // itself returns a newer expiry wins; otherwise the vault/RAM mirror is preserved.
           return {
             adopted: false,
             credentials: {
-              ...baseCredentials,
+              ...(latest ?? record.credentials),
               ...updated,
-              sessionExpiresAt: preservedSessionExpiresAt,
+              sessionExpiresAt: pickSessionExpiresAt(updated?.sessionExpiresAt),
               accountId,
             },
           };

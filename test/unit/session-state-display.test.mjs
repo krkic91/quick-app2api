@@ -275,3 +275,60 @@ test('HANDOFF A regression 2026-12-16: refreshSingleFlight preserves the RAM exp
   assert.equal(adopted.accessToken, 'newer');
   assert.equal(adopted.sessionExpiresAt, NOW - HOUR);
 });
+
+test('HANDOFF A regression 2026-12-16 (Neon): refresh-provided expiry wins and a newer vault expiry beats stale RAM', async () => {
+  // (a) authFlow returns a fresh expiry: it must not be clobbered by the old RAM value.
+  const mgrNew = new AccountManager({
+    authFlow: {
+      refreshSession: async (creds) => ({ ...creds, accessToken: 'rotated', sessionExpiresAt: NOW + 2 * HOUR }),
+    },
+  });
+  await mgrNew.addAccount('acc-new', {
+    label: 'new',
+    credentials: { accessToken: 'old', cookieSession: true, sessionExpiresAt: NOW - HOUR },
+  });
+  const fresh = await mgrNew.refreshSingleFlight('acc-new');
+  assert.equal(fresh.sessionExpiresAt, NOW + 2 * HOUR, 'a refreshed sessionExpiresAt must win over the stale mirror');
+
+  // (b) The vault has a newer expiry than RAM (e.g. out-of-band re-login while gateway is up):
+  // both the adopted-rotation branch and the normal refresh branch must pick the vault value.
+  const vaultNewer = {
+    describe: (id) => (id === 'acc-adopt' || id === 'acc-refresh'
+      ? { stored: true, sessionExpiresAt: NOW - HOUR / 2 }
+      : { stored: false }),
+  };
+  const mgrAdopt = new AccountManager({
+    sessionVault: vaultNewer,
+    stateStore: {
+      loadCredentials: async (accountId) => ({ accountId, accessToken: 'newer', refreshToken: 'rotated-rt' }),
+      save: async () => {},
+    },
+    authFlow: { refreshSession: async () => { throw new Error('must not call IdP when adopting'); } },
+  });
+  await mgrAdopt.addAccount('acc-adopt', {
+    label: 'adopt',
+    credentials: {
+      accessToken: 'old',
+      refreshToken: 'old-rt',
+      cookieSession: true,
+      sessionExpiresAt: NOW - 2 * HOUR,
+    },
+  });
+  const adopted = await mgrAdopt.refreshSingleFlight('acc-adopt');
+  assert.equal(adopted.sessionExpiresAt, NOW - HOUR / 2, 'adopted branch must prefer the newer vault expiry');
+
+  const mgrRefresh = new AccountManager({
+    sessionVault: vaultNewer,
+    stateStore: {
+      loadCredentials: async (accountId) => ({ accountId, accessToken: 'old', cookieSession: true }),
+      save: async () => {},
+    },
+    authFlow: { refreshSession: async (creds) => ({ ...creds, accessToken: 'rotated' }) },
+  });
+  await mgrRefresh.addAccount('acc-refresh', {
+    label: 'refresh',
+    credentials: { accessToken: 'old', cookieSession: true, sessionExpiresAt: NOW - 2 * HOUR },
+  });
+  const refreshed = await mgrRefresh.refreshSingleFlight('acc-refresh');
+  assert.equal(refreshed.sessionExpiresAt, NOW - HOUR / 2, 'refresh branch must prefer the newer vault expiry');
+});

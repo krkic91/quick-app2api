@@ -351,10 +351,10 @@ test('§34.12: the other session writers clear or preserve the expiry (pinned at
     'a session AWS rejected must lose its expiry, or the Sessions warning contradicts the account state');
   // Provider-token refresh: the browser session outlives the token, so the spread must carry it over.
   assert.match(accounts,
-    /const preservedSessionExpiresAt = baseCredentials\?\.sessionExpiresAt\s+\?\? record\.credentials\?\.sessionExpiresAt\s+\?\? null;/,
+    /const pickSessionExpiresAt = \(explicit\) => numOrNull\(explicit\)\s+\?\? vaultExpiry\s+\?\? latestExpiry\s+\?\? ramExpiry;/,
     '`...updated` must not silently drop the expiry (that would disable the skip = fail-open)');
-  assert.match(accounts, /sessionExpiresAt: preservedSessionExpiresAt,/,
-    'the refresh result must carry the preserved mirror');
+  assert.match(accounts, /sessionExpiresAt: pickSessionExpiresAt\(updated\?\.sessionExpiresAt\),/,
+    'a refresh-provided expiry wins, otherwise the vault/RAM expiry is preserved');
 });
 
 /* ------------------------------- round 7 (Opus): the epoch UNIT, and the paths mutations missed ---- */

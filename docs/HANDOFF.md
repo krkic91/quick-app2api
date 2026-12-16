@@ -27,7 +27,7 @@
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
 | Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15) |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** + p99 latency; bảng/card dùng `sessionState` nên phiên hết hạn hiện **Session expired** (khác "Sign-in needed" của AWS 302/401), có filter **Session expired**; unknown hiện "Expiry unknown" (không teal Live) |
-| Log/Test | `npm test` **328/328** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
+| Log/Test | `npm test` **329/329** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
 ### A.2 Máy này (đo 2026-12-16 02:00Z)
@@ -48,7 +48,7 @@ accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN L�
 process   : cặp thật = `scripts/start-all.mjs` (10664) → `src/server.mjs` (21620) + `scripts/keeper.mjs` (18296);
             1 process `src/gateway-server.mjs` của **project KHÁC** (pid 20348) — ĐỪNG kill cái đó
 git       : origin = github.com/krkic91/quick-app2api · main = commit sửa mirror expiry + docs (xem `git log -1`)
-test      : 328/328 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
+test      : 329/329 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
 > 302/401. Nguồn sự thật là vault → `npm run login -- --status`. Số "còn ~Xh" ở trên **chỉ đúng lúc đo**
@@ -60,7 +60,7 @@ test      : 328/328 (19 s) · lint 81 file (80 import) · test:extensions 5/5 ·
 cd D:\1_Project\gemini-app2api\quick-app2api
 npm start                                  # gateway 18990 + keeper 18993 (một lệnh, cả hai)
 npm run gateway                            # chỉ gateway (test / mcp:smoke / troubleshoot)
-npm test                                   # 328 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
+npm test                                   # 329 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
 npm run test:prerelease                    # lint + test + extension check
 npm run ui:smoke                           # harness CDP: 9 route + Esc + export payload + panel B3 (~40 s, cần Chrome)
 npm run lint                               # check-syntax từng file + dead-imports (81 file / 80 import)
@@ -144,7 +144,7 @@ Bằng chứng cuối đợt: `npm test` **327/327** (18.2 s) · `npm run lint` 
 
 **Cập nhật 2026-12-16 02:00Z — fix lỗi RAM expiry mirror (báo cáo "hết session nhưng hiện live"):**
 - Nguyên nhân: `refreshSingleFlight()` (`src/gateway/accounts.mjs`) lấy `latest` từ `credentials.json` (C3 đã strip `sessionExpiresAt`) rồi gán `sessionExpiresAt: ... ?? null` → account expired thành "unknown" ⇒ `isAccountEligible` cho qua. Journal 01:50:07/09Z ghi 2 request `UPSTREAM_SESSION_EXPIRED` trên `alphajump` (nút Test phiên hết hạn) kích hoạt refresh ⇒ `/ready` báo `ready:true eligibleAccounts:1` trong khi vault báo 4 expired (Overview Routing xanh "1 eligible / ready"). Ngoài ra tab browser mở từ trước deploy có thể còn giữ `app.js` cũ trong bộ nhớ → cần F5.
-- Fix: giữ `sessionExpiresAt` từ RAM record khi `latest` không có (cả nhánh adopted); regression test thêm vào `test/unit/session-state-display.test.mjs` (7 test) + cập nhật pin §34.12. Restart 02:00Z: `/ready ready=false eligibleAccounts=0`, sessions/accounts 4 expired, `login --status` 4 EXPIRED. `npm test` **328/328**, lint 81 file.
+- Fix (sau review Neon): `refreshSingleFlight` resolve expiry theo thứ tự `updated.sessionExpiresAt → vault describe → latest → RAM mirror` ở cả nhánh refresh và adopted-rotation (Neon bắt: bản đầu clobber `updated.sessionExpiresAt` và không thấy vault mới hơn khi re-login ngoài luồng). Regression tests thêm vào `test/unit/session-state-display.test.mjs` (8 test) + cập nhật pin §34.12. Restart: `/ready ready=false eligibleAccounts=0`, sessions/accounts 4 expired, `login --status` 4 EXPIRED. `npm test` **329/329**, lint 81 file. Neon cũng lưu ý `sessionExpiresAt=null` là "unknown" fail-open có chủ đích (C2/§34.9, phiên cURL dán tay phải routable) — giữ nguyên; forced Test trên phiên hết hạn là hành động operator, có thể bỏ qua refreshSingleFlight ở đợt sau.
 
 ### Đợt 2026-12-15 — đóng B5, B10, B9
 
