@@ -92,6 +92,7 @@ export function createKeeper({ config, deps = {} }) {
   const openCdp = deps.openCdp ?? CdpConnection.open;
   const harvest = deps.harvestSession ?? harvestSession;
   const waitSignIn = deps.waitForSignIn ?? waitForSignIn;
+  const detectGoogleProbe = deps.detectGoogleSession ?? detectGoogleSession;
   const resolveChrome = deps.resolveChromePath ?? resolveChromePath;
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
@@ -101,6 +102,11 @@ export function createKeeper({ config, deps = {} }) {
     now,
     cooldownMs: config.cooldownMs,
     maxLaunchesPerHour: config.maxLaunchesPerHour,
+    maxInteractiveLaunchesPerHour: config.maxInteractiveLaunchesPerHour,
+    maxTotalLaunchesPerHour: config.maxTotalLaunchesPerHour,
+    maxInteractivePerAccountPerHour: config.maxInteractivePerAccountPerHour,
+    maxTotalPerAccountPerHour: config.maxTotalPerAccountPerHour,
+    maxAutoReloginPerDay: config.maxAutoReloginPerDay,
     mode: config.mode,
     armed: config.armed,
   });
@@ -118,6 +124,10 @@ export function createKeeper({ config, deps = {} }) {
   let currentProfileDir = null;
   let lastRunHarvested = false;
   let lastCompaction = null;
+  const googleSessionCache = new Map(); // accountId -> { value, reason, expiresAt }
+  const autoReloginBlocked = new Map(); // accountId -> { reason, sticky?, minExpiresAt?, at }
+  const autoSkipLoggedAt = new Map(); // `${accountId}:${reason}` -> last log ms
+  const autoReloginOutcomes = new Map(); // accountId -> { outcome, at, consecutiveFailures, durationMs }
 
   const gatewayHeaders = () => ({
     authorization: `Bearer ${config.token}`,
@@ -163,6 +173,53 @@ export function createKeeper({ config, deps = {} }) {
     return null;
   }
 
+  /**
+   * Probe whether an account profile can drive a Google-SSO re-login. Cached (10 min for a
+   * definitive answer, 1 min for an unreadable/locked DB) so the 20s poll does not reopen SQLite
+   * every tick. `null` (unknown) is never treated as "no session": we skip and retry next tick.
+   */
+  function probeGoogleSession(profileDir, accountId) {
+    const cached = googleSessionCache.get(accountId);
+    if (cached && cached.expiresAt > now()) return { value: cached.value, reason: cached.reason };
+    let probe = null;
+    try {
+      probe = detectGoogleProbe(profileDir);
+    } catch {
+      probe = null;
+    }
+    const value = probe && typeof probe.hasGoogleSession === 'boolean' ? probe.hasGoogleSession : null;
+    const reason = probe?.reason ?? 'GOOGLE_SESSION_UNKNOWN';
+    googleSessionCache.set(accountId, {
+      value,
+      reason,
+      expiresAt: now() + (value === null ? 60_000 : 10 * 60_000),
+    });
+    return { value, reason };
+  }
+
+  function logAutoSkipOnce(accountId, reason) {
+    const key = `${accountId}:${reason}`;
+    const last = autoSkipLoggedAt.get(key) ?? 0;
+    if (now() - last < 60 * 60_000) return;
+    autoSkipLoggedAt.set(key, now());
+    log('info', 'keeper.auto_relogin_skipped', { accountId, reason });
+  }
+
+  /** Skip auto re-login for an account until the block clears (manual refresh clears it). */
+  function autoReloginBlockFor(next) {
+    const blocked = autoReloginBlocked.get(next.accountId);
+    if (!blocked) return null;
+    if (blocked.sticky) return blocked;
+    const expiry = Number.isFinite(Number(next.sessionExpiresAt)) ? Number(next.sessionExpiresAt) : null;
+    if ('blockedExpiresAt' in blocked) {
+      if (expiry === blocked.blockedExpiresAt) return blocked;
+      autoReloginBlocked.delete(next.accountId);
+      return null;
+    }
+    autoReloginBlocked.delete(next.accountId);
+    return null;
+  }
+
   async function runOnce({
     accountId,
     mode,
@@ -170,8 +227,9 @@ export function createKeeper({ config, deps = {} }) {
     boundUpstreamAccountIds = null,
     budget = null,
     ticket = false,
+    autoRelogin = false,
   }) {
-    state.begin({ accountId, mode, budget, ticket });
+    state.begin({ accountId, mode, budget, ticket, autoRelogin });
     lastRunHarvested = false;
     let handle = null;
     let cdp = null;
@@ -200,7 +258,7 @@ export function createKeeper({ config, deps = {} }) {
       });
       let googleSession = null;
       try {
-        const probe = detectGoogleSession(profileDir);
+        const probe = detectGoogleProbe(profileDir);
         // `visited` separates "Google was only visited" from "Google was signed in" in the log, so a
         // 409 refusal can be diagnosed from evidence instead of re-opening Chrome to check (R38).
         googleSession = {
@@ -341,6 +399,11 @@ export function createKeeper({ config, deps = {} }) {
           // Review R36: the navigation chain + phase timings. When a sign-in fails, this is the
           // difference between "Google refused" and a guess about Google refusing — the exact gap that
           // let R31 and R35 both conclude the wrong root cause. Sanitised upstream (origin + path).
+          // HANDOFF B7: automatic re-login may click the landing-page "Sign in" link (strict,
+          // origin + host allowlist + exactly-one candidate inside waitForSignIn). Manual flows
+          // never auto-click.
+          autoClickSignIn: autoRelogin === true && mode === 'cdp-clean',
+          onAutoClick: (event) => log('info', 'keeper.auto_signin_click', { accountId, mode, ...event }),
           onFlow: (flow) => log('info', 'keeper.signin_flow', { accountId, mode, ...flow }),
         });
         if (cancelRequested) {
@@ -405,7 +468,9 @@ export function createKeeper({ config, deps = {} }) {
         state.fail({
           code: result.code,
           reason: result.reason ?? null,
-          idp: result.code === 'KEEPER_SIGNED_OUT',
+          // Auto re-login failures stay transient (daily cap + backoff bound them); a global
+          // needs_login would starve the other Google-SSO accounts in the same pool.
+          idp: autoRelogin ? false : result.code === 'KEEPER_SIGNED_OUT',
         });
         log('warn', 'keeper.harvest_failed', { accountId, code: result.code, reason: result.reason ?? null });
         return state.snapshot();
@@ -563,6 +628,11 @@ export function createKeeper({ config, deps = {} }) {
     // Classification is by entry path: every HTTP `/refresh` comes from the Admin UI / CLI, so it
     // charges the interactive budget; the background poller calls runOnce() directly as `auto`.
     // A post-seed harvest presents the single-use ticket reserved when the seed window closed.
+    // A deliberate operator action for this account clears any auto-relogin circuit breaker so
+    // manual recovery is never blocked by a previous auto attempt.
+    autoReloginBlocked.delete(accountId);
+    autoReloginOutcomes.delete(accountId);
+    googleSessionCache.delete(accountId);
     const ticket = mode === 'refresh' && state.hasSeedTicket(accountId);
     const manualCheck = state.canLaunch({ manual: true, accountId, budget: 'interactive', ticket });
     if (!manualCheck.ok) {
@@ -725,6 +795,26 @@ export function createKeeper({ config, deps = {} }) {
       profileRoot: config.profileRoot,
       activeProfileHint: currentProfileDir ? currentProfileDir.split(/[\\/]/).slice(-1)[0] : null,
       gateway: gatewayBase.origin,
+      autoRelogin: {
+        ...state.snapshot().autoRelogin,
+        enabled: config.autoRelogin,
+        reauthLeadMs: config.reauthLeadMs,
+        capPerDay: config.maxAutoReloginPerDay,
+        blocked: Object.fromEntries(
+          [...autoReloginBlocked].map(([accountId, block]) => [accountId, {
+            reason: block.reason,
+            sticky: Boolean(block.sticky),
+          }])
+        ),
+        outcomes: Object.fromEntries(
+          [...autoReloginOutcomes].map(([accountId, entry]) => [accountId, {
+            outcome: entry.outcome,
+            at: entry.at,
+            consecutiveFailures: entry.consecutiveFailures,
+            durationMs: entry.durationMs ?? null,
+          }])
+        ),
+      },
     };
   }
 
@@ -741,20 +831,125 @@ export function createKeeper({ config, deps = {} }) {
     try {
       const work = await fetchWork();
       if (!work?.enabled) return;
-      const next = (work.accounts ?? []).find((entry) => entry?.accountId && entry?.needs);
-      if (!next) return;
-      const check = state.canLaunch({ manual: false, accountId: next.accountId, budget: 'auto' });
-      if (!check.ok) return;
-      // An expired AWS sign-in must NOT be "fixed" with a background window (Neon R10-F).
-      if (next.needs === 'reauth' && state.snapshot().state === 'needs_login') return;
-      log('info', 'keeper.auto_refresh', { accountId: next.accountId, needs: next.needs });
-      await runOnce({
-        accountId: next.accountId,
-        mode: 'refresh',
-        expectedUpstreamAccountId: next.upstreamAccountId ?? null,
-        boundUpstreamAccountIds: (work.accounts ?? []).map((a) => a.upstreamAccountId).filter(Boolean),
-        budget: 'auto',
-      });
+      const workAccounts = Array.isArray(work.accounts) ? work.accounts : [];
+      const boundUpstreamAccountIds = workAccounts.map((a) => a.upstreamAccountId).filter(Boolean);
+      // Due/reauth accounts first; missing_ws headless refresh after.
+      const ordered = workAccounts
+        .filter((entry) => entry?.accountId && entry?.needs)
+        .sort((a, b) => {
+          // Fast headless `missing_ws` refreshes run before interactive re-login so a failing
+          // 300s cdp-clean attempt can never starve them.
+          const rank = (needs) => (needs === 'missing_ws' ? 0 : 1);
+          return rank(a.needs) - rank(b.needs);
+        });
+
+      for (const next of ordered) {
+        const isAutoRelogin = next.needs === 'reauth' || next.needs === 'reauth_due';
+        const check = state.canLaunch({
+          manual: false,
+          accountId: next.accountId,
+          budget: 'auto',
+          autoRelogin: isAutoRelogin,
+        });
+        if (!check.ok) {
+          if (isAutoRelogin) logAutoSkipOnce(next.accountId, check.code ?? 'CANNOT_LAUNCH');
+          continue;
+        }
+        if (next.needs === 'missing_ws') {
+          log('info', 'keeper.auto_refresh', { accountId: next.accountId, needs: next.needs });
+          await runOnce({
+            accountId: next.accountId,
+            mode: 'refresh',
+            expectedUpstreamAccountId: next.upstreamAccountId ?? null,
+            boundUpstreamAccountIds,
+            budget: 'auto',
+          });
+          return;
+        }
+        if (!isAutoRelogin) continue;
+
+        // HANDOFF B7: only profiles that already hold a Google SSO session may be driven with
+        // cdp-clean. `alphajump` has no Google SSO → skipped (manual seed), never auto-launched.
+        if (!config.autoRelogin) {
+          logAutoSkipOnce(next.accountId, 'AUTO_RELOGIN_DISABLED');
+          continue;
+        }
+        const blocked = autoReloginBlockFor(next);
+        if (blocked) {
+          logAutoSkipOnce(next.accountId, `BLOCKED_${blocked.reason}`);
+          continue;
+        }
+        const profileDir = profileDirForAccount(config.profileRoot, next.accountId);
+        const google = probeGoogleSession(profileDir, next.accountId);
+        if (google.value !== true) {
+          logAutoSkipOnce(
+            next.accountId,
+            google.value === null ? `GOOGLE_SESSION_UNKNOWN_${google.reason}` : `NO_GOOGLE_SESSION_${google.reason}`,
+          );
+          continue;
+        }
+
+        const beforeExpiry = Number.isFinite(Number(next.sessionExpiresAt)) ? Number(next.sessionExpiresAt) : null;
+        const startedAt = now();
+        log('info', 'keeper.auto_relogin_start', { accountId: next.accountId, needs: next.needs });
+        const snapshot = await runOnce({
+          accountId: next.accountId,
+          mode: 'cdp-clean',
+          expectedUpstreamAccountId: next.upstreamAccountId ?? null,
+          boundUpstreamAccountIds,
+          budget: 'auto',
+          autoRelogin: true,
+        });
+        const durationMs = now() - startedAt;
+        const outcome = snapshot?.state === 'live'
+          ? 'success'
+          : (snapshot?.error?.code ?? snapshot?.lastError?.code ?? 'failed');
+        const previousOutcome = autoReloginOutcomes.get(next.accountId);
+        autoReloginOutcomes.set(next.accountId, {
+          outcome,
+          at: now(),
+          consecutiveFailures: outcome === 'success' ? 0 : (previousOutcome?.consecutiveFailures ?? 0) + 1,
+          durationMs,
+        });
+        if (outcome !== 'success') googleSessionCache.delete(next.accountId);
+        log('info', 'keeper.auto_relogin_result', {
+          accountId: next.accountId,
+          needs: next.needs,
+          mode: 'cdp-clean',
+          outcome,
+          durationMs,
+        });
+
+        if (snapshot?.error?.code === 'KEEPER_WRONG_AWS_ACCOUNT' || outcome === 'AWS_ACCOUNT_ALREADY_BOUND') {
+          autoReloginBlocked.set(next.accountId, { reason: outcome, sticky: true, at: now() });
+          log('warn', 'keeper.auto_relogin_blocked', { accountId: next.accountId, reason: outcome });
+        } else if (outcome === 'success') {
+          const after = await fetchWork().catch(() => null);
+          const still = (after?.accounts ?? []).find((a) => a.accountId === next.accountId);
+          const afterExpiry = still && Number.isFinite(Number(still.sessionExpiresAt))
+            ? Number(still.sessionExpiresAt)
+            : null;
+          // Any account that STILL needs re-auth after a successful harvest is blocked until its
+          // vault expiry changes: covers both no extension (old expiry) and a session TTL shorter
+          // than reauthLeadMs (new expiry still inside the lead window), which otherwise loops.
+          if (still && (still.needs === 'reauth_due' || still.needs === 'reauth')) {
+            autoReloginBlocked.set(next.accountId, {
+              reason: 'NO_EXTENSION',
+              blockedExpiresAt: afterExpiry,
+              at: now(),
+            });
+            log('warn', 'keeper.auto_relogin_no_extension', {
+              accountId: next.accountId,
+              beforeExpiresAt: beforeExpiry,
+              afterExpiresAt: afterExpiry,
+              afterNeeds: still.needs,
+            });
+          } else {
+            autoReloginBlocked.delete(next.accountId);
+          }
+        }
+        return;
+      }
     } catch (err) {
       log('warn', 'keeper.poll_failed', { message: err.message });
     } finally {

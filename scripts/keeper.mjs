@@ -96,6 +96,7 @@ console.log(`[keeper] profiles    : ${config.profileRoot} (one directory per acc
 console.log(`[keeper] armed       : ${config.armed ? 'yes' : 'NO — set QUICK_KEEPER_ARMED=1 to allow browser launches'}`);
 console.log(`[keeper] mode        : ${config.mode} (reactive = refresh after the gateway reports a dead session)`);
 console.log(`[keeper] limits      : auto ${config.maxLaunchesPerHour}/h · interactive ${config.maxInteractiveLaunchesPerHour}/h · total ${config.maxTotalLaunchesPerHour}/h · per-account ${config.maxInteractivePerAccountPerHour}/${config.maxTotalPerAccountPerHour}/h`);
+console.log(`[keeper] auto-relogin: ${config.autoRelogin ? 'enabled' : 'disabled'} · lead ${Math.round(config.reauthLeadMs / 60_000)}m · cap ${config.maxAutoReloginPerDay}/account/day`);
 console.log('[keeper] No cookies or tokens are ever printed; failures are logged with redacted reasons.');
 
 // Review R24-C: the pre-R24 shared profile still holds the first account's AWS SSO cookies. Leaving

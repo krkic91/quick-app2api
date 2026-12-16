@@ -187,6 +187,71 @@ export async function harvestSession({
 }
 
 /**
+ * Evaluated in the page only for `autoClickSignIn` (background auto re-login on Google-SSO
+ * profiles). Deliberately strict: main-frame origin must be quick.aws.com; the primary signal is
+ * an anchor whose exact host is `profile.aws.amazon.com`; text fallback only accepts an exact
+ * "Sign in"/"Đăng nhập" label and refuses out/switch/another variants; it clicks only when there
+ * is EXACTLY ONE candidate. Returns {outcome:'clicked'|'none'|'ambiguous'|'wrong-origin'|'error'}.
+ */
+const AUTO_SIGNIN_EXPRESSION = `(() => {
+  try {
+    if (location.origin !== 'https://quick.aws.com') return { outcome: 'wrong-origin' };
+    const norm = (value) => String(value || '').normalize('NFC').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const visible = (el) => {
+      if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true'
+        || el.getAttribute('aria-hidden') === 'true') return false;
+      const rects = el.getClientRects();
+      if (!rects.length) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    const bad = /\\b(sign out|log out|switch|another|different)\\b|đăng xuất|tài khoản khác/;
+    const signTextPattern = /\\b(sign in|signin|log in|login)\\b|đăng nhập/;
+    const anchors = Array.from(document.querySelectorAll('a[href]')).filter(visible);
+    const byHost = anchors.filter((a) => {
+      try {
+        const url = new URL(a.href, location.href);
+        if (url.hostname !== 'profile.aws.amazon.com') return false;
+        if (/autologin/i.test(url.href)) return true;
+        const label = norm((a.textContent || '') + ' ' + (a.getAttribute('aria-label') || ''));
+        return signTextPattern.test(label) && !bad.test(label);
+      } catch { return false; }
+    });
+    const exact = new Set(['sign in', 'signin', 'log in', 'login', 'đăng nhập']);
+    const byText = Array.from(document.querySelectorAll('a,button,[role="button"]'))
+      .filter(visible)
+      .filter((el) => {
+        const text = norm(el.textContent);
+        const aria = norm(el.getAttribute('aria-label'));
+        if ((!exact.has(text) && !exact.has(aria)) || bad.test(text + ' ' + aria)) return false;
+        const href = el.getAttribute && el.getAttribute('href');
+        if (href) {
+          try {
+            const url = new URL(href, location.href);
+            if (url.hostname === 'accounts.google.com' || url.hostname === 'signin.aws.amazon.com') return false;
+          } catch { return false; }
+        }
+        return true;
+      });
+    const candidates = byHost.length > 0 ? byHost : byText;
+    if (candidates.length !== 1) {
+      return { outcome: candidates.length === 0 ? 'none' : 'ambiguous', count: candidates.length };
+    }
+    candidates[0].click();
+    return { outcome: 'clicked', count: 1 };
+  } catch (err) {
+    return { outcome: 'error' };
+  }
+})()`;
+
+const AUTO_SIGNIN_MAX_CLICKS = 3;
+const AUTO_SIGNIN_COOLDOWN_MS = 4_000;
+const AUTO_SIGNIN_RETRY_MS = 8_000;
+
+
+/**
  * Poll (headed login flow) until the profile looks signed in.
  * @returns {Promise<{ state: string, reason: string, waitedMs: number }>}
  */
@@ -204,6 +269,8 @@ export async function waitForSignIn(cdp, {
   // chain (origin + path only: a callback can carry `code`/`state` in the query and those must never
   // reach a log) and the per-phase timings, then hands them to `onFlow`.
   onFlow = null,
+  autoClickSignIn = false,
+  onAutoClick = null,
   maxTransitions = 20,
 } = {}) {
   const startedAt = now();
@@ -211,6 +278,17 @@ export async function waitForSignIn(cdp, {
   const transitions = [];
   let firstIdpAt = null;
   let signedInAt = null;
+  const clickedAtByKey = new Map();
+  let lastAutoClickAttemptAt = -Infinity;
+  let autoClicks = 0;
+  const clickUrlKey = (url) => {
+    try {
+      const parsed = new URL(String(url ?? ''));
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return null;
+    }
+  };
   const recordUrl = (url) => {
     const cleaned = sanitizeUrlForLog(url);
     if (!cleaned) return;
@@ -233,6 +311,41 @@ export async function waitForSignIn(cdp, {
         const result = { ...last, waitedMs: signedInAt, cookies: inspected.cookies };
         emitFlow();
         return result;
+      }
+      if (autoClickSignIn && last.state === 'waiting_login' && isQuickUrl(inspected.url) && !isIdpUrl(inspected.url)) {
+        const key = clickUrlKey(inspected.url);
+        const lastClickedAt = clickedAtByKey.get(key) ?? -Infinity;
+        if (key && autoClicks < AUTO_SIGNIN_MAX_CLICKS
+          && now() - lastAutoClickAttemptAt >= AUTO_SIGNIN_COOLDOWN_MS
+          && now() - lastClickedAt >= AUTO_SIGNIN_RETRY_MS) {
+          lastAutoClickAttemptAt = now();
+          let outcome = 'error';
+          let candidates = null;
+          try {
+            const res = await cdp.send('Runtime.evaluate', {
+              expression: AUTO_SIGNIN_EXPRESSION,
+              returnByValue: true,
+              awaitPromise: false,
+              userGesture: true,
+            });
+            const value = res?.result?.value ?? res?.value ?? null;
+            if (value && typeof value === 'object') {
+              outcome = String(value.outcome ?? 'error');
+              candidates = Number.isFinite(Number(value.count)) ? Number(value.count) : null;
+            }
+          } catch {
+            outcome = 'error';
+          }
+          if (outcome === 'clicked') {
+            autoClicks += 1;
+            clickedAtByKey.set(key, now());
+          }
+          if (outcome !== 'none' && typeof onAutoClick === 'function') {
+            try {
+              onAutoClick({ url: sanitizeUrlForLog(inspected.url), outcome, candidates });
+            } catch { /* observation only */ }
+          }
+        }
       }
     }
     await sleep(pollMs);

@@ -192,6 +192,18 @@ test('HANDOFF B: loadLocalEnvFile loads .env without overriding process.env, and
     assert.equal(config.maxTotalLaunchesPerHour, 4, 'the global ceiling may bind earlier than a sub-budget');
     assert.equal(config.maxInteractivePerAccountPerHour, 2);
     assert.equal(config.maxTotalPerAccountPerHour, 3);
+    assert.equal(config.autoRelogin, true, 'auto re-login defaults ON when reactive');
+    assert.equal(config.reauthLeadMs, 30 * 60_000);
+    assert.equal(config.maxAutoReloginPerDay, 3);
+    const custom = readKeeperConfig({
+      QUICK_KEEPER_TOKEN: 'x'.repeat(32),
+      QUICK_KEEPER_AUTO_RELOGIN: '0',
+      QUICK_KEEPER_REAUTH_LEAD_MS: '600000',
+      QUICK_KEEPER_AUTO_RELOGIN_DAILY_CAP: '5',
+    });
+    assert.equal(custom.autoRelogin, false);
+    assert.equal(custom.reauthLeadMs, 600_000);
+    assert.equal(custom.maxAutoReloginPerDay, 5);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -206,6 +218,7 @@ test('HANDOFF B: keeper state constants and defaults line up with the documented
     totalPerHour: 24,
     interactivePerAccountPerHour: 4,
     totalPerAccountPerHour: 6,
+    autoReloginPerDay: 3,
   });
   assert.equal(SEED_TICKET_TTL_MS, 5 * 60_000);
 });
@@ -227,8 +240,50 @@ test('HANDOFF B: invalid state limits fall back instead of yielding infinite/NaN
     totalPerHour: 24,
     interactivePerAccountPerHour: 4,
     totalPerAccountPerHour: 6,
+    autoReloginPerDay: 3,
   });
   assert.equal(state.canLaunch({ manual: true, accountId: 'acc', budget: 'interactive' }).ok, true);
+});
+
+test('HANDOFF B7: autoRelogin daily cap, needs_login bypass, and snapshot counters', () => {
+  const t = clock();
+  const state = base(t, { maxAutoReloginPerDay: 2 });
+  state.fail({ code: 'KEEPER_SIGNED_OUT', idp: true });
+  assert.equal(state.canLaunch({ budget: 'auto', accountId: 'acc-a', autoRelogin: false }).code, 'KEEPER_NEEDS_LOGIN');
+  assert.equal(state.canLaunch({ budget: 'auto', accountId: 'acc-a', autoRelogin: true }).ok, true,
+    'one failed account must not starve auto re-login for the others');
+
+  for (let i = 0; i < 2; i += 1) {
+    state.begin({ accountId: 'acc-a', mode: 'cdp-clean', budget: 'auto', autoRelogin: true });
+    state.succeed({ accountId: 'acc-a', cookieNames: ['aws-ds-access-token'], hasWsUrl: true });
+  }
+  const dailyDenied = state.canLaunch({ accountId: 'acc-a', budget: 'auto', autoRelogin: true });
+  assert.equal(dailyDenied.code, 'KEEPER_RATE_LIMITED');
+  assert.equal(dailyDenied.budget, 'auto-relogin-daily');
+  assert.equal(dailyDenied.used, 2);
+  assert.equal(dailyDenied.limit, 2);
+  assert.ok(dailyDenied.retryAfterMs > 0 && dailyDenied.retryAfterMs <= 24 * 60 * 60 * 1000);
+  assert.equal(state.canLaunch({ accountId: 'acc-b', budget: 'auto', autoRelogin: true }).ok, true,
+    'the daily cap is per account');
+  assert.deepEqual(state.snapshot().autoRelogin.attemptsByAccount, { 'acc-a': 2 });
+  assert.equal(state.snapshot().limits.autoReloginPerDay, 2);
+
+  t.advance(24 * 60 * 60 * 1000 + 1);
+  assert.equal(state.canLaunch({ accountId: 'acc-a', budget: 'auto', autoRelogin: true }).ok, true,
+    'after 24h the per-account daily window is empty again');
+});
+
+test('HANDOFF B7: an hourly rejection never charges the per-account daily autoRelogin counter', () => {
+  const t = clock();
+  const state = base(t, { maxLaunchesPerHour: 1, maxAutoReloginPerDay: 3 });
+  state.begin({ accountId: 'acc-a', mode: 'cdp-clean', budget: 'auto', autoRelogin: true });
+  state.succeed({ accountId: 'acc-a' });
+  assert.throws(
+    () => state.begin({ accountId: 'acc-a', mode: 'cdp-clean', budget: 'auto', autoRelogin: true }),
+    (err) => err.code === 'KEEPER_RATE_LIMITED' && err.budget === 'auto',
+  );
+  assert.deepEqual(state.snapshot().autoRelogin.attemptsByAccount, { 'acc-a': 1 },
+    'rejected launch must not be recorded in the daily counter');
 });
 
 test('HANDOFF B: keeper requestRefresh charges interactive, direct runOnce(default) charges auto', async () => {

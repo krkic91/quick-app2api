@@ -31,6 +31,7 @@ import {
   keeperProfileInfo,
   keeperCompactProfile,
 } from './gateway/keeper-client.mjs';
+import { reauthLeadMs } from './keeper/config.mjs';
 import { validateQuickWsUrl } from './quick-wire/ws-endpoint.mjs';
 import { SessionVault, createCookieAuthFlow, redactCookieHeader, summarizeCookieNames, parseCookieExpiry } from './quick-wire/session-capture.mjs';
 // The keeper's `lastError.reason` is a short enum from `harvest.mjs`, but it travels through the same
@@ -727,6 +728,7 @@ export function createGatewayServer({
             const automation = accounts.settings?.sessionAutomation ?? 'off';
             const enabled = automation === 'reactive';
             const workAccounts = [];
+            const workLeadMs = reauthLeadMs(process.env);
             if (enabled && sessionVault) {
               for (const record of accounts.listAccounts()) {
                 if (record.adminState !== 'enabled') continue;
@@ -736,9 +738,21 @@ export function createGatewayServer({
                 } catch {
                   described = null;
                 }
-                const needs = record.authState === 'reauth_required'
-                  ? 'reauth'
-                  : (record.authState === 'signed_in' && !described?.hasWsUrl ? 'missing_ws' : null);
+                const sessionExpiresAt = typeof described?.sessionExpiresAt === 'number'
+                  && Number.isFinite(described.sessionExpiresAt)
+                  ? described.sessionExpiresAt
+                  : null;
+                // HANDOFF B7 (unfrozen 2026-12-16): metadata expiry inside the lead window is a
+                // separate work reason. It does NOT mutate authState (C2 — only AWS 302/401 does);
+                // keeper decides whether it can auto re-login (Google SSO profile) or skip.
+                // reauth_due wins over missing_ws so we do not burn a headless refresh right before
+                // a full interactive re-login.
+                let needs = null;
+                if (record.authState === 'reauth_required') needs = 'reauth';
+                else if (record.authState === 'signed_in') {
+                  if (sessionExpiresAt !== null && sessionExpiresAt - Date.now() <= workLeadMs) needs = 'reauth_due';
+                  else if (!described?.hasWsUrl) needs = 'missing_ws';
+                }
                 if (!needs) continue;
                 workAccounts.push({
                   accountId: record.accountId,
@@ -746,6 +760,7 @@ export function createGatewayServer({
                   needs,
                   hasWsUrl: Boolean(described?.hasWsUrl),
                   wsUpdatedAt: described?.wsUpdatedAt ?? null,
+                  sessionExpiresAt,
                   // Lets the keeper fast-fail when Chrome is signed into a different AWS account
                   // instead of harvesting the wrong one (review R24-B).
                   upstreamAccountId: described?.upstreamAccountId ?? null,

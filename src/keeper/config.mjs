@@ -87,6 +87,14 @@ function positiveInt(value, fallback, { min = 1, max = 24 * 60 * 60 * 1000 } = {
   return n;
 }
 
+/**
+ * Lead time before `sessionExpiresAt` at which the gateway asks the keeper to auto re-login
+ * (`needs: 'reauth_due'`). Shared by gateway /work and keeper config so the two cannot drift.
+ */
+export function reauthLeadMs(env = process.env) {
+  return positiveInt(env.QUICK_KEEPER_REAUTH_LEAD_MS, 30 * 60_000, { min: 5 * 60_000, max: 4 * 60 * 60_000 });
+}
+
 /** Directory that CONTAINS one profile per account. */
 export function keeperProfileRoot({
   env = process.env,
@@ -173,6 +181,10 @@ export function readKeeperConfig(env = process.env) {
   // The global ceiling is deliberately independent: configuring it below a sub-budget just makes
   // it bind earlier (valid policy, e.g. total 5/h with interactive 16/h for a quiet host).
   const maxTotalLaunchesPerHour = configuredTotal;
+  const autoReloginFlag = String(env.QUICK_KEEPER_AUTO_RELOGIN ?? '1').trim().toLowerCase();
+  const autoRelogin = !['0', 'false', 'off', 'no'].includes(autoReloginFlag);
+  const leadMs = reauthLeadMs(env);
+  const maxAutoReloginPerDay = positiveInt(env.QUICK_KEEPER_AUTO_RELOGIN_DAILY_CAP, 3, { min: 1, max: 20 });
   return {
     url: keeperListenUrl(env),
     gateway: gatewayUrl(env),
@@ -206,5 +218,10 @@ export function readKeeperConfig(env = process.env) {
     maxInteractivePerAccountPerHour: positiveInt(env.QUICK_KEEPER_MAX_INTERACTIVE_PER_ACCOUNT, 4, { min: 1, max: 60 }),
     maxTotalPerAccountPerHour: positiveInt(env.QUICK_KEEPER_MAX_PER_ACCOUNT, 6, { min: 1, max: 120 }),
     cooldownMs: positiveInt(env.QUICK_KEEPER_COOLDOWN_MS, 60_000, { min: 5_000, max: 60 * 60_000 }),
+    // Auto re-login for Google-SSO profiles (HANDOFF B7, unfrozen 2026-12-16). Default ON when
+    // reactive; QUICK_KEEPER_AUTO_RELOGIN=0/off/false disables it without touching state.json.
+    autoRelogin,
+    reauthLeadMs: leadMs,
+    maxAutoReloginPerDay,
   };
 }

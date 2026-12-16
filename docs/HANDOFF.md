@@ -1,6 +1,6 @@
 # HANDOFF — trạng thái hiện tại của `quick-app2api`
 
-> Cập nhật cuối: **2026-12-15** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
+> Cập nhật cuối: **2026-12-16** · gateway OpenAI-compatible đứng trước AWS Quick web app · 0 dependency ·
 > 1 operator · Windows. **Live mode đã chạy thật** (turn thật, usage thật, quota thật).
 >
 > **File này CỐ Ý NGẮN** (~170 dòng): chỉ **trạng thái hiện tại** + **việc đang dở** + **thứ không được
@@ -25,31 +25,31 @@
 | Model → tier | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→alias `quick-pro`. Đo thật: 3 tier = **sonnet / opus** và `fast`=haiku **không có đường qua API** (§27.6, §29.9). **2026-12-14: cả 4 account = `plus`** (`source: official`, đo qua quota API) |
 | Session | Cookie `aws-ds-access-token`, **TTL đúng 12.0h**. `sessionExpiresAt` persist trong vault; `describe()` trả `sessionState` (`unknown\|live\|expiring\|expired`) + `effectiveExpiresAt`, dùng chung cho UI/API/`/ready` (HANDOFF A, 2026-12-15) |
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
-| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15) |
+| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15). **Auto re-login B7** (2026-12-16): reactive+armed tự `cdp-clean` + bấm "Sign in" cho profile Google-SSO khi còn ≤30' (`QUICK_KEEPER_AUTO_RELOGIN=0` tắt), cap 3/account/24h; `alphajump` (không Google SSO) vẫn login tay `seed` |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** + p99 latency; bảng/card dùng `sessionState` nên phiên hết hạn hiện **Session expired** (khác "Sign-in needed" của AWS 302/401), có filter **Session expired**; unknown hiện "Expiry unknown" (không teal Live) |
-| Log/Test | `npm test` **329/329** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
+| Log/Test | `npm test` **340/340** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-16** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-16 02:20Z)
+### A.2 Máy này (đo 2026-12-16 04:45Z)
 ```
-gateway   : ✅ UP — `/health` 200 (18990), server pid 23264 (cha `start-all.mjs` 21004)
-            keeper 18993 : authOk=true, armed=true, mode=reactive, state=stale (pid 8148) · launchesLastHour=0
+gateway   : ✅ UP — `/health` 200 (18990), server pid 22992 (cha `start-all.mjs` 19328)
+            keeper 18993 : authOk=true, armed=true, mode=reactive, state=live (pid 6476) · launchesLastHour=3
             limits    : auto 10/h · interactive 16/h · total 24/h · per-account 4/6/h
+            auto-relogin: enabled · lead 30m · cap 3/account/24h · blocked {} · outcomes ai.usage/legend961/hn96 = success
 data dir  : C:\Users\ciKrk\.quick-app2api
-accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN LẠI** (TTL 12h của lượt login 2026-12-15):
-            acc_1094cfbec688 (alphajump) hết hạn 2026-12-15 15:35:46Z
-            acc_28bb7386cd64 (ai.usage)  hết hạn 2026-12-15 15:38:16Z
-            acc_d7623d5b9cd7 (legend961) hết hạn 2026-12-15 15:40:00Z
-            acc_dc68f3bce1c7 (hn96)      hết hạn 2026-12-15 18:02:37Z
-            `/ready`: ready=false, eligibleAccounts=0, verifiedAccounts=4
-            `sessionState`: 4 expired (`effectiveExpired:4`, `expiringSoon:0`, `unknownExpiry:0`); authState vẫn `signed_in` (C2)
+accounts  : 4 · **cả 4 tier = `plus`** · **cả 4 signed_in + live**:
+            acc_1094cfbec688 (alphajump) live — login tay 03:12Z, hết hạn 2026-12-16 15:10:31Z (không Google SSO)
+            acc_28bb7386cd64 (ai.usage)  live — auto re-login 04:41:12Z (30.9s), hết hạn 16:40:54Z
+            acc_d7623d5b9cd7 (legend961) live — auto re-login 04:42:37Z (35.5s), hết hạn 16:42:13Z
+            acc_dc68f3bce1c7 (hn96)      live — auto re-login 04:43:53Z (31.7s), hết hạn 16:43:35Z
+            `/ready`: ready=true, eligibleAccounts=4, verifiedAccounts=4, upstreamVerified=true
+            `sessionState`: 4 live (`effectiveExpired:0`, `expiringSoon:0`, `unknownExpiry:0`); authState `signed_in`
             modelStates: cả 4 verified quick-standard + quick-pro; quick-research unverified (alias của quick-pro — đúng thiết kế)
-            `npm run login -- --status`: **4 account cần login**
-process   : cặp thật = `scripts/start-all.mjs` (21004) → `src/server.mjs` (23264) + `scripts/keeper.mjs` (8148);
+            `npm run login -- --status`: tất cả còn dùng được (alphajump ~626', 3 còn lại ~717–719')
+process   : cặp thật = `scripts/start-all.mjs` (19328) → `src/server.mjs` (22992) + `scripts/keeper.mjs` (6476);
             1 process `src/gateway-server.mjs` của **project KHÁC** (pid 20348) — ĐỪNG kill cái đó
-git       : origin = github.com/krkic91/quick-app2api · main = commit fix `/admin/api/overview` + docs này (xem `git log -1`)
-test      : 329/329 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
-
+git       : origin = github.com/krkic91/quick-app2api · main = commit auto re-login B7 + docs này (xem `git log -1`)
+test      : 340/340 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-16
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
 > 302/401. Nguồn sự thật là vault → `npm run login -- --status`. Số "còn ~Xh" ở trên **chỉ đúng lúc đo**
 > (14:34–15:10Z) — hãy chạy lại lệnh đó thay vì tin file này.
@@ -60,7 +60,7 @@ test      : 329/329 (19 s) · lint 81 file (80 import) · test:extensions 5/5 ·
 cd D:\1_Project\gemini-app2api\quick-app2api
 npm start                                  # gateway 18990 + keeper 18993 (một lệnh, cả hai)
 npm run gateway                            # chỉ gateway (test / mcp:smoke / troubleshoot)
-npm test                                   # 329 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
+npm test                                   # 340 test offline, có --test-timeout — chạy TRẦN, đừng pipe qua grep
 npm run test:prerelease                    # lint + test + extension check
 npm run ui:smoke                           # harness CDP: 9 route + Esc + export payload + panel B3 (~40 s, cần Chrome)
 npm run lint                               # check-syntax từng file + dead-imports (81 file / 80 import)
@@ -88,22 +88,23 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='no
 
 ## B. VIỆC ĐANG DỞ (chỉ danh sách này là "phải làm")
 
-> **Bắt đầu từ đâu (session sau):** đọc **A** → **B2** login lại **cả 4 account** (đều EXPIRED 2026-12-15 15:35–18:02Z);
-> keeper budget 0/16 nên login được ngay, và **rải ≥3h/account (B4)** → **B7** chỉ khi operator đã quyết (đóng băng
-> `src/keeper/`). **Đừng làm lại** HANDOFF A/B + B1/B3/B5/B6/B8/B9/B10 (đã đóng, bằng chứng ở **D**).
+> **Bắt đầu từ đâu (session sau):** đọc **A** → chỉ còn **B4** (rải ≥3h/account; hiện các phiên auto re-login
+> cách nhau ~60s theo cooldown keeper nên vẫn cùng cụm). **B2** và **B7** đã đóng 2026-12-16. **Đừng làm lại**
+> HANDOFF A/B + B1/B3/B5/B6/B8/B9/B10 (đã đóng, bằng chứng ở **D**).
 
 | # | Việc | Ai | Điều kiện xong |
 |---|---|---|---|
-| **B2** | **Login lại cả 4 account** — các phiên login 2026-12-15 đã hết hạn lại (15:35–18:02Z). Keeper budget 0/16 nên login được ngay; **rải ≥3h/account** (B4) | operator | `npm run login -- --status` báo cả 4 còn ~12h |
-| **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — 3 phiên cùng hết hạn trong 4 phút (15:35:46Z · 15:38:16Z · 15:40:00Z), hn96 lúc 18:02:37Z; nên "cả pool trong skew" là ca thật; **B3 giờ đếm được số lần** nó xảy ra. Áp dụng ngay lần login B2 này | operator | hạn các phiên rải đều trong ngày |
+| ~~B2~~ | ✅ **ĐÓNG 2026-12-16** — `alphajump` login tay 03:12Z; 3 profile Google-SSO được keeper tự re-login (`cdp-clean` + auto-click `quick.aws.com/sn`) 04:41–04:43Z (30.9s / 35.5s / 31.7s). `login -- --status`: cả 4 `signed_in` (~626' / ~717–719'), `/ready` 4/4 live | done | — |
+| **B4** | **Giãn giờ harvest ≥3h/account** (0 dòng code) — các phiên hiện vẫn cùng cụm (auto re-login B7 cách nhau ~60s theo cooldown keeper, hết hạn 16:40–16:43Z; alphajump 15:10Z). Operator có thể chủ động login tay lệch giờ vài account; **B3 giờ đếm được số lần** cả pool vào skew | operator | hạn các phiên rải đều trong ngày |
 | ~~B5~~ | ✅ **ĐÓNG 2026-12-15** — `.env` có `QUICK_MODEL_MAP`; **cả 4 account** đã `verified` quick-standard + quick-pro; `quick-research` vẫn `unverified` (alias của quick-pro — đúng thiết kế); `/ready verifiedAccounts=4` | done | — |
-| **B7** | **Keeper tự bấm "Sign in"** (§31.1 #5, ~20 dòng trong poll `signin_flow`) | **cần operator quyết** | ⛔ đóng băng `src/keeper/`. Council §34.9 chốt **CHỜ**: ≥10/10 mẫu thật, p95 < 240 s, R10-F sửa bằng văn bản |
+| ~~B7~~ | ✅ **ĐÓNG 2026-12-16** — **auto re-login cho profile Google-SSO** (`cdp-clean` + auto-click nghiêm ngặt), mở băng có giới hạn (C1): chỉ khi reactive+armed, lead 30m, cap 3/account/24h, `alphajump` không Google SSO bị skip (login tay `seed`); 3/3 ca thật thành công 30.9–35.5s; alphajump live tay | done | — |
 | **B10** | ✅ **ĐÓNG 2026-12-15 04:26Z** — restart sạch nạp HANDOFF A+B (sessionFallback + `QUICK_MODEL_MAP` + keeper budgets): `start-all.mjs` 7700 → server 5356 + keeper 14200. `/health` 200 · `/ready` keeper authOk · `sessionFallback` có trên diagnostics · keeper `armed/reactive` + `limits` mới. Chỉ chạy lại: kill cây `start-all.mjs` rồi `Start-Process node scripts/start-all.mjs`; ĐỪNG kill `src/gateway-server.mjs` (project khác) | done | — |
 | ~~B9~~ | ✅ **ĐÓNG 2026-12-15** — `scripts/check-extensions.mjs` giờ import + **chạy thật** cả 5 extension in-process (synthetic): pi stream · opencode/openclaw models · mcp `tools/list` · cli help+ask | done | — |
 
 **Đã đóng đợt 2026-12-14** (bằng chứng ở **D**): **B1** (gateway + keeper UP) · **B3** (fallback stats lên diagnostics + panel + export) · **B6** (20 lần chạy, 0 retry) · **B8** (`origin/main` = `e8df440`).
 
-**Đã đóng đợt 2026-12-15** (bằng chứng ở **D**): **HANDOFF A** (session state thống nhất + fix mirror 2026-12-16) · **HANDOFF B** (keeper budgets auto 10 / interactive 16 / total 24 / per-account 4-6 + seed ticket + `.env` loader tới keeper) · **B5** (`modelStates` verified cả 4 account quick-standard + quick-pro) · **B9** (`test:extensions` chạy thật 5/5) · **B10** (restart sạch). Còn mở: **B2** (login lại 4 account đã hết hạn lại), **B4** (rải giờ login) và **B7** (chờ operator quyết).
+**Đã đóng đợt 2026-12-15** (bằng chứng ở **D**): **HANDOFF A** (session state thống nhất + fix mirror 2026-12-16) · **HANDOFF B** (keeper budgets auto 10 / interactive 16 / total 24 / per-account 4-6 + seed ticket + `.env` loader tới keeper) · **B5** (`modelStates` verified cả 4 account quick-standard + quick-pro) · **B9** (`test:extensions` chạy thật 5/5) · **B10** (restart sạch).
+**Đã đóng đợt 2026-12-16**: **B2** (cả 4 phiên live) và **B7** (auto re-login Google-SSO). Còn mở duy nhất: **B4** (rải giờ login).
 B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 phút**; nếu tái hiện **lần thứ 2** ⇒ mở lại code theo §29.2-1 (hiện chỉ có `--test-timeout` che thiệt hại).
 
 ---
@@ -114,7 +115,7 @@ B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 ph�
 
 | # | Điều đã chốt | Lý do (1 dòng) |
 |---|---|---|
-| C1 | **Không auto `cdp-clean`/proactive refresh** khi phiên hết hạn | Council §34.9: 11 s–**259 s**/lần, headed, R10-F chưa sửa; cần 10/10 mẫu + p95 trước |
+| C1 | **Mở băng B7 có giới hạn (2026-12-16)** — chỉ auto re-login cho profile **Google-SSO** (cdp-clean + auto-click nghiêm ngặt, reactive+armed, lead 30m, cap 3/account/24h, block no-extension/wrong-account); `alphajump` vẫn manual; **vẫn KHÔNG proactive headless refresh để gia hạn** | Đo thật 3 ca: 30.9/35.5/31.7s (p95 35.5s < 240s); proactive refresh chỉ đọc cookie cũ nên vô ích; council gate giữ là tiêu chí đánh giá khi đổi default, không chặn mở băng có allowlist |
 | C2 | **Không dời việc chặn phiên sang `authState`** từ metadata | §34.9: đồng hồ lệch / vault cũ ⇒ tự khoá account còn sống. Chỉ **soft-skip** khi routing; `reauth_required` chỉ do AWS (302/401) |
 | C3 | **Không lưu `sessionExpiresAt` vào `credentials.json`** | Vault là nguồn duy nhất; bản sao thứ hai sẽ lệch (§34.12) |
 | C4 | **Không gộp `parseCookieExpiry` với `parseSessionCookieExpiry`** | Hàm đầu nuôi `hydrate()` → 401 (nhánh auth); hàm sau chỉ là metadata (§28.4) |
@@ -147,6 +148,25 @@ Bằng chứng cuối đợt: `npm test` **327/327** (18.2 s) · `npm run lint` 
 - Fix (sau review Neon): `refreshSingleFlight` resolve expiry theo thứ tự `updated.sessionExpiresAt → vault describe → latest → RAM mirror` ở cả nhánh refresh và adopted-rotation (Neon bắt: bản đầu clobber `updated.sessionExpiresAt` và không thấy vault mới hơn khi re-login ngoài luồng). Regression tests thêm vào `test/unit/session-state-display.test.mjs` (8 test) + cập nhật pin §34.12. Restart: `/ready ready=false eligibleAccounts=0`, sessions/accounts 4 expired, `login --status` 4 EXPIRED. `npm test` **329/329**, lint 81 file. Neon cũng lưu ý `sessionExpiresAt=null` là "unknown" fail-open có chủ đích (C2/§34.9, phiên cURL dán tay phải routable) — giữ nguyên; forced Test trên phiên hết hạn là hành động operator, có thể bỏ qua refreshSingleFlight ở đợt sau.
 - **Cập nhật 02:20Z — fix UI vẫn hiện "Live" dù F5:** UI `refresh()` lấy `S.accounts` từ `/admin/api/overview.accounts`; endpoint đó vẫn trả `accounts.listSafeAccounts()` chưa enrich (chỉ `/admin/api/accounts` được enrich) ⇒ `sessionStored/sessionState` undefined, `showLive` rơi về nhánh cũ ⇒ cả 4 card hiện **Live** bất chấp API sessions đã đúng `expired`. Fix: helper `accountsWithSessionState()` dùng chung cho cả `/admin/api/overview` và `/admin/api/accounts`; test contract so khớp hai endpoint. Bằng chứng headless Chrome trên gateway thật: DOM `#accounts` có **4 `Session expired`, 0 `Live`**; `#sessions` có 4 badge `expired`.
 
+
+### Đợt 2026-12-16 — mở băng B7: auto re-login cho Google-SSO profiles
+
+Operator quyết định mở băng **B7** có giới hạn (đồng ý waive 10s cancel + khoá/idle guard; giữ `alphajump` manual).
+Thiết kế và implementation đều qua **2 vòng review Neon + Opus 5.5**.
+
+| Việc | Kết quả | Bằng chứng |
+|---|---|---|
+| **Gateway trigger** | `/admin/api/keeper/work`: `authState=reauth_required → 'reauth'`; signed_in + `sessionExpiresAt − now ≤ lead` (`QUICK_KEEPER_REAUTH_LEAD_MS`, default 30m, 5m–4h) → `'reauth_due'`; `missing_ws`; `authState` không đổi (C2), không persist (C3) | `test/contract/keeper-gateway.test.mjs` test `metadata expiry becomes reauth_due without changing authState (B7)` |
+| **Config / state** | `QUICK_KEEPER_AUTO_RELOGIN` default ON khi reactive+armed (`0/false/off/no` tắt); `QUICK_KEEPER_AUTO_RELOGIN_DAILY_CAP` default 3 (1..20), rolling 24h; `canLaunch/begin autoRelogin` bypass **global** `needs_login` (failure auto đặt `idp:false`), vẫn charge budget auto + per-account, rejection `KEEPER_RATE_LIMITED` budget `auto-relogin-daily` và **không** ghi counter | `test/unit/keeper-launch-budgets.test.mjs` (defaults/env + rejection không charge + daily cap/bypass) |
+| **Keeper tick** | `missing_ws` headless refresh chạy trước; `reauth/reauth_due` chỉ `cdp-clean` khi config bật + không block + `detectGoogleSession===true` + canLaunch; profile non-Google/unknown skip (cache 10m/1m); `alphajump` skip; giữ single-flight/busy/cooldown | `test/unit/keeper-auto-relogin.test.mjs` (5 test: chỉ Google-SSO, skip manual; missing_ws trước; non-Google/unknown/disabled không launch; wrong-account sticky + không push vault; no-extension block) |
+| **Auto-click an toàn** | Chỉ `quick.aws.com` + `waiting_login` (không IdP); primary anchor đúng host `profile.aws.amazon.com` + text/autologin; fallback exact text NFC (allowlist sign in/log in/đăng nhập), loại out/switch/another/đăng xuất; visible/disabled/aria/pointer-events; **đúng 1 candidate** mới click; tối đa 3 click/run; cooldown 4s; cùng URL thử lại sau 8s | `test/unit/keeper-harvest.test.mjs` auto-click tests |
+| **Chặn lặp / lỗi** | Sau success nếu vẫn `reauth_due/reauth` (kể cả expiry null hoặc TTL < lead) → block `NO_EXTENSION` theo expiry; wrong-account sticky; block/outcomes/google cache clear khi manual refresh; outcome fail clear cache; log `keeper.auto_relogin_start/result/skipped/blocked` + status `outcomes` + UI row hiển thị | test no-extension + review vòng 2 |
+| **Review vòng 2 (Neon + Opus)** | Xử lý: NO_EXTENSION với `reauth`/null và TTL ngắn hơn lead; `missing_ws` không bị starve; hourly rejection không charge daily; click visibility/disabled/NFC/primary text; retry cùng URL sau 8s; clear google cache khi fail; hiển thị last outcome | các fix trên |
+| **Live verify (04:40–04:44Z)** | Restart cặp: `start-all.mjs` 19328 → server 22992 + keeper 6476. Keeper tự bấm Sign in (`quick.aws.com/sn`, outcome `clicked`, candidates 1) và re-login 3 profile Google-SSO: `ai.usage` 04:41:12Z (**30.9s**), `legend961` 04:42:37Z (**35.5s**), `hn96` 04:43:53Z (**31.7s**). `alphajump` live tay từ 03:12Z. `/ready` 4/4, `login -- --status` all signed_in, keeper `launchesLastHour=3`, outcomes success, blocked `{}` | keeper stdout logs + `/ready` + `/status` + login status |
+
+Bằng chứng cuối đợt: `npm test` **340/340** (19 s) · `npm run lint` OK 81 file (80 import) ·
+`npm run test:extensions` **5/5** · `npm run ui:smoke` **PASSED** 2026-12-16. Mutation: `workLeadMs→0`,
+bỏ `!isIdpUrl`, tắt daily cap, click key thêm query ⇒ test FAIL rồi revert.
 ### Đợt 2026-12-15 — đóng B5, B10, B9
 
 | Việc | Kết quả | Bằng chứng |

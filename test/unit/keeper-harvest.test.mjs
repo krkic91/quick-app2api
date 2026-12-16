@@ -224,3 +224,158 @@ test('waitForSignIn: onTick reports the live URL so the UI can say "saving, do n
   assert.ok(seen.length >= 1, 'the observer must be fed the page URL');
   assert.ok(seen.every((u) => typeof u === 'string' && u.length > 0));
 });
+
+test('waitForSignIn autoClickSignIn: clicks only on quick.aws.com waiting_login, once per normalized URL', async () => {
+  let url = 'https://quick.aws.com/sn?state=one';
+  let cookies = [];
+  const evalCalls = [];
+  const events = [];
+  const cdp = {
+    send: async (method, params) => {
+      if (method === 'Page.getNavigationHistory') return { currentIndex: 0, entries: [{ url }] };
+      if (method === 'Network.getAllCookies' || method === 'Storage.getCookies') return { cookies };
+      if (method === 'Runtime.evaluate') {
+        evalCalls.push(params);
+        return { result: { type: 'object', value: { outcome: 'clicked', count: 1 } } };
+      }
+      return {};
+    },
+    on: () => () => {},
+    close: () => {},
+  };
+  let clock = 0;
+  const result = await waitForSignIn(cdp, {
+    timeoutMs: 4_500,
+    pollMs: 4_000,
+    stopOnIdp: false,
+    autoClickSignIn: true,
+    onAutoClick: (event) => events.push(event),
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+      // Same origin+pathname, different query: the per-URL guard must not click again.
+      url = 'https://quick.aws.com/sn?state=two';
+    },
+  });
+  assert.equal(result.timedOut, true);
+  assert.equal(evalCalls.length, 1, 'same normalized URL is clicked at most once');
+  assert.equal(evalCalls[0].userGesture, true);
+  assert.match(evalCalls[0].expression, /location\.origin !== 'https:\/\/quick\.aws\.com'/);
+  assert.match(evalCalls[0].expression, /profile\.aws\.amazon\.com/);
+  assert.match(evalCalls[0].expression, /\/\^\(sign in|signin/);
+  assert.deepEqual(events.map((e) => e.outcome), ['clicked']);
+  assert.equal(events[0].url, 'https://quick.aws.com/sn');
+});
+
+test('waitForSignIn autoClickSignIn: never clicks on IdP/challenge pages or when disabled', async () => {
+  let evalCalls = 0;
+  const idpCdp = {
+    send: async (method) => {
+      if (method === 'Page.getNavigationHistory') {
+        return { currentIndex: 0, entries: [{ url: 'https://accounts.google.com/v3/signin/challenge' }] };
+      }
+      if (method === 'Runtime.evaluate') { evalCalls += 1; return { result: { value: { outcome: 'clicked' } } }; }
+      return { cookies: [] };
+    },
+    on: () => () => {},
+    close: () => {},
+  };
+  let clock = 0;
+  await waitForSignIn(idpCdp, {
+    timeoutMs: 2_000,
+    pollMs: 1_000,
+    stopOnIdp: false,
+    autoClickSignIn: true,
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+  });
+  assert.equal(evalCalls, 0, 'an IdP challenge page is never auto-clicked');
+
+  let disabledCalls = 0;
+  const quickCdp = {
+    send: async (method) => {
+      if (method === 'Page.getNavigationHistory') {
+        return { currentIndex: 0, entries: [{ url: 'https://quick.aws.com/sn' }] };
+      }
+      if (method === 'Runtime.evaluate') { disabledCalls += 1; return { result: { value: { outcome: 'clicked' } } }; }
+      return { cookies: [] };
+    },
+    on: () => () => {},
+    close: () => {},
+  };
+  let clock2 = 0;
+  await waitForSignIn(quickCdp, {
+    timeoutMs: 2_000,
+    pollMs: 1_000,
+    stopOnIdp: false,
+    now: () => clock2,
+    sleep: async (ms) => { clock2 += ms; },
+  });
+  assert.equal(disabledCalls, 0, 'manual flows (autoClickSignIn=false) never click');
+});
+
+test('waitForSignIn autoClickSignIn: at most 3 clicks per run and ambiguous candidates do not click', async () => {
+  let pathIndex = 0;
+  const paths = ['/sn1', '/sn2', '/sn3', '/sn4', '/sn5'];
+  const evalCalls = [];
+  const events = [];
+  const cdp = {
+    send: async (method, params) => {
+      if (method === 'Page.getNavigationHistory') {
+        return { currentIndex: 0, entries: [{ url: `https://quick.aws.com${paths[Math.min(pathIndex, paths.length - 1)]}` }] };
+      }
+      if (method === 'Network.getAllCookies' || method === 'Storage.getCookies') return { cookies: [] };
+      if (method === 'Runtime.evaluate') {
+        evalCalls.push(params);
+        return { result: { type: 'object', value: { outcome: 'clicked', count: 1 } } };
+      }
+      return {};
+    },
+    on: () => () => {},
+    close: () => {},
+  };
+  let clock = 0;
+  await waitForSignIn(cdp, {
+    timeoutMs: 20_000,
+    pollMs: 4_000,
+    stopOnIdp: false,
+    autoClickSignIn: true,
+    onAutoClick: (event) => events.push(event),
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; pathIndex += 1; },
+  });
+  assert.equal(evalCalls.length, 3, 'max 3 clicks per run');
+  assert.equal(events.filter((e) => e.outcome === 'clicked').length, 3);
+
+  let ambiguousEval = 0;
+  const ambiguousEvents = [];
+  const ambiguousCdp = {
+    send: async (method) => {
+      if (method === 'Page.getNavigationHistory') {
+        return { currentIndex: 0, entries: [{ url: 'https://quick.aws.com/sn' }] };
+      }
+      if (method === 'Network.getAllCookies' || method === 'Storage.getCookies') return { cookies: [] };
+      if (method === 'Runtime.evaluate') {
+        ambiguousEval += 1;
+        return { result: { type: 'object', value: { outcome: 'ambiguous', count: 2 } } };
+      }
+      return {};
+    },
+    on: () => () => {},
+    close: () => {},
+  };
+  let clock2 = 0;
+  await waitForSignIn(ambiguousCdp, {
+    timeoutMs: 4_500,
+    pollMs: 4_000,
+    stopOnIdp: false,
+    autoClickSignIn: true,
+    onAutoClick: (event) => ambiguousEvents.push(event),
+    now: () => clock2,
+    sleep: async (ms) => { clock2 += ms; },
+  });
+  assert.ok(ambiguousEval >= 1);
+  assert.ok(ambiguousEvents.length >= 1);
+  assert.ok(ambiguousEvents.every((e) => e.outcome === 'ambiguous' && e.candidates === 2));
+  assert.equal(ambiguousEvents.some((e) => e.outcome === 'clicked'), false);
+});

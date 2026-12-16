@@ -2002,6 +2002,15 @@ function keeperPanel() {
     ['Launch limits', status?.limits
       ? `auto ${status.limits.autoPerHour}/h · interactive ${status.limits.interactivePerHour}/h · total ${status.limits.totalPerHour}/h`
       : '—'],
+    ['Auto re-login', status?.autoRelogin
+      ? `${status.autoRelogin.enabled ? 'enabled' : 'disabled'} · lead ${Math.round((status.autoRelogin.reauthLeadMs ?? 0) / 60_000)}m · cap ${status.autoRelogin.capPerDay ?? '—'}/account/day · Google-SSO profiles only`
+        + (Object.keys(status.autoRelogin.blocked ?? {}).length
+          ? ` · blocked: ${Object.entries(status.autoRelogin.blocked).map(([id, block]) => `${id}=${block.reason}`).join(', ')}`
+          : '')
+        + (Object.keys(status.autoRelogin.outcomes ?? {}).length
+          ? ` · last: ${Object.entries(status.autoRelogin.outcomes).map(([id, o]) => `${id}=${o.outcome}${o.consecutiveFailures ? `(x${o.consecutiveFailures})` : ''}`).join(', ')}`
+          : '')
+      : '—'],
   ];
   return panel('Browser session automation', 'Sidecar riêng sở hữu Chrome (gateway không spawn process). Neon R10: reactive refresh, không "mỗi 5 phút".',
     el('div', { class: 'form-stack' },

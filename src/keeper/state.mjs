@@ -57,6 +57,8 @@ export function createKeeperState({
   maxTotalLaunchesPerHour = 24,
   maxInteractivePerAccountPerHour = 4,
   maxTotalPerAccountPerHour = 6,
+  maxAutoReloginPerDay = 3,
+  autoReloginWindowMs = 24 * 60 * 60 * 1000,
   transientBackoffMs = DEFAULT_TRANSIENT_BACKOFF_MS,
   mode = 'reactive',
   armed = false,
@@ -73,6 +75,10 @@ export function createKeeperState({
   maxTotalLaunchesPerHour = safeLimit(maxTotalLaunchesPerHour, 24);
   maxInteractivePerAccountPerHour = safeLimit(maxInteractivePerAccountPerHour, 4);
   maxTotalPerAccountPerHour = safeLimit(maxTotalPerAccountPerHour, 6);
+  maxAutoReloginPerDay = safeLimit(maxAutoReloginPerDay, 3);
+  autoReloginWindowMs = (Number.isFinite(Number(autoReloginWindowMs)) && Number(autoReloginWindowMs) >= 60_000)
+    ? Number(autoReloginWindowMs)
+    : 24 * 60 * 60 * 1000;
   let state = armed ? 'stale' : 'unconfigured';
   let stateReason = armed ? 'ARMED_NO_SESSION' : 'NOT_ARMED';
   // Runtime arm (review R11-B): the UI can arm the keeper for one interactive sign-in without
@@ -93,6 +99,7 @@ export function createKeeperState({
   let totalLaunches = [];
   const perAccountLaunches = new Map(); // accountId -> [{ at, budget }]
   const seedTickets = new Map(); // accountId -> expiresAt (single-use post-seed harvest permit)
+  const autoReloginAttempts = new Map(); // accountId -> [timestamps] over autoReloginWindowMs
   let lastSession = null; // {accountId, cookieCount, hasWsUrl, capturedAt} — metadata only
 
   const pruneAt = (ts) => {
@@ -107,6 +114,12 @@ export function createKeeperState({
     }
     for (const [accountId, expiresAt] of seedTickets) {
       if (!(expiresAt > ts)) seedTickets.delete(accountId);
+    }
+    const reloginCutoff = ts - autoReloginWindowMs;
+    for (const [accountId, attempts] of autoReloginAttempts) {
+      const kept = attempts.filter((at) => at > reloginCutoff);
+      if (kept.length > 0) autoReloginAttempts.set(accountId, kept);
+      else autoReloginAttempts.delete(accountId);
     }
   };
 
@@ -138,6 +151,7 @@ export function createKeeperState({
     total: 'Hourly total',
     'account-interactive': 'Per-account interactive',
     'account-total': 'Per-account',
+    'auto-relogin-daily': 'Auto re-login daily',
   }[kind] ?? 'Browser');
 
   const stateApi = {
@@ -207,6 +221,14 @@ export function createKeeperState({
           totalPerHour: maxTotalLaunchesPerHour,
           interactivePerAccountPerHour: maxInteractivePerAccountPerHour,
           totalPerAccountPerHour: maxTotalPerAccountPerHour,
+          autoReloginPerDay: maxAutoReloginPerDay,
+        },
+        autoRelogin: {
+          capPerDay: maxAutoReloginPerDay,
+          windowMs: autoReloginWindowMs,
+          attemptsByAccount: Object.fromEntries(
+            [...autoReloginAttempts].map(([accountId, attempts]) => [accountId, attempts.length])
+          ),
         },
         lastSession,
       };
@@ -216,6 +238,8 @@ export function createKeeperState({
      * Would a launch be allowed right now? Never launches: the caller starts the browser.
      * `budget` is decided by the ENTRY POINT (poller = auto, operator/HTTP = interactive), never by
      * the request body. `ticket` marks the single post-seed harvest (already reserved at seed time).
+     * `autoRelogin` marks a keeper-initiated background re-login (daily per-account cap + allowed
+     * past the global needs_login gate, because one failed account must not starve the others).
      */
     canLaunch({
       manual = false,
@@ -223,6 +247,7 @@ export function createKeeperState({
       budget = null,
       ticket = false,
       reserveHarvest = false,
+      autoRelogin = false,
     } = {}) {
       if (!isArmed()) {
         return {
@@ -232,7 +257,9 @@ export function createKeeperState({
         };
       }
       if (busy) return { ok: false, code: 'KEEPER_BUSY', message: 'A browser session is already in flight' };
-      if (state === 'needs_login' && !manual) {
+      // Auto re-login may run after a previous headless failure parked the global state in
+      // `needs_login`; per-account daily cap + sticky wrong-account block are its circuit breaker.
+      if (state === 'needs_login' && !manual && !autoRelogin) {
         return {
           ok: false,
           code: 'KEEPER_NEEDS_LOGIN',
@@ -267,6 +294,21 @@ export function createKeeperState({
       // A `seed` run is followed by its harvest refresh, so it needs room for BOTH launches up front.
       const need = reserveHarvest ? 2 : 1;
       const failures = [];
+      if (autoRelogin && accountId) {
+        const attempts = autoReloginAttempts.get(accountId) ?? [];
+        if (attempts.length >= maxAutoReloginPerDay) {
+          const retryAfterMs = Math.max(
+            1_000,
+            Math.min(autoReloginWindowMs, attempts[0] + autoReloginWindowMs - ts),
+          );
+          failures.push({
+            kind: 'auto-relogin-daily',
+            used: attempts.length,
+            limit: maxAutoReloginPerDay,
+            retryAfterMs,
+          });
+        }
+      }
       const evaluate = ({ entries, ticketExpirations = [], limit, kind }) => {
         const used = entries.length + ticketExpirations.length;
         if (used + need > limit) {
@@ -342,7 +384,7 @@ export function createKeeperState({
       return { ok: true };
     },
 
-    begin({ accountId, mode: opMode, budget = null, ticket = false } = {}) {
+    begin({ accountId, mode: opMode, budget = null, ticket = false, autoRelogin = false } = {}) {
       const resolvedBudget = budget ?? (
         opMode === 'seed' || opMode === 'login' || opMode === 'cdp-clean' ? 'interactive' : 'auto'
       );
@@ -354,6 +396,7 @@ export function createKeeperState({
         budget: resolvedBudget,
         ticket,
         reserveHarvest: opMode === 'seed',
+        autoRelogin,
       });
       if (!check.ok) {
         throw new KeeperConflict(check.code, check.message, {
@@ -377,6 +420,11 @@ export function createKeeperState({
         const list = perAccountLaunches.get(accountId) ?? [];
         list.push({ at: ts, budget: resolvedBudget });
         perAccountLaunches.set(accountId, list);
+        if (autoRelogin) {
+          const attempts = autoReloginAttempts.get(accountId) ?? [];
+          attempts.push(ts);
+          autoReloginAttempts.set(accountId, attempts);
+        }
       }
       // `seed` is an interactive sign-in without a debug socket (Neon R31): a human is looking at a
       // Chrome window, so it belongs in the same "waiting for human" state as `login` rather than

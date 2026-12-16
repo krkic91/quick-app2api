@@ -261,6 +261,66 @@ test('keeper work queue: opt-in only, and only accounts that actually need a ses
   }
 });
 
+test('keeper work queue: metadata expiry becomes reauth_due without changing authState (B7)', async () => {
+  const dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'keeper-work-due-'));
+  const gw = await startGateway({ dataDir });
+  try {
+    await gw.admin('/admin/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ sessionAutomation: 'reactive' }),
+    });
+    const now = Date.now();
+    const WS2 = VALID_WS_URL.replace('/account/123/', '/account/999/');
+    // The vault refuses a newly stored expiry <1h away (floor guard), so temporarily set its clock
+    // 1h in the past to persist a legitimate within-lead expiry (now+10m / now+5m).
+    const realVaultNow = gw.sessionVault.now;
+    gw.sessionVault.now = () => now - 60 * 60_000;
+    try {
+      await gw.sessionVault.put('acc-1', {
+        cookieHeader: COOKIE,
+        wsUrl: VALID_WS_URL,
+        upstreamAccountId: '123',
+        sessionExpiresAt: now + 10 * 60_000,
+      });
+      await gw.accounts.addAccount('acc-3', { label: 'three', credentials: { accessToken: 'tok-3' } });
+      await gw.sessionVault.put('acc-3', {
+        cookieHeader: COOKIE,
+        sessionExpiresAt: now + 60_000, // due AND no wsUrl: reauth_due must win over missing_ws
+      });
+    } finally {
+      gw.sessionVault.now = realVaultNow;
+    }
+    await gw.sessionVault.put('acc-2', {
+      cookieHeader: COOKIE,
+      wsUrl: WS2,
+      upstreamAccountId: '999',
+      sessionExpiresAt: now + 2 * 60 * 60_000,
+    });
+
+    const work = await (await fetch(`${gw.baseUrl}/admin/api/keeper/work`, { headers: keeperAuth })).json();
+    const byId = Object.fromEntries(work.accounts.map((a) => [a.accountId, a]));
+    assert.equal(byId['acc-1'].needs, 'reauth_due');
+    assert.equal(byId['acc-1'].sessionExpiresAt, now + 10 * 60_000);
+    assert.equal(byId['acc-2'], undefined, 'a session far from expiry is not work');
+    assert.equal(byId['acc-3'].needs, 'reauth_due', 'due wins over missing_ws so no wasted headless refresh');
+    assert.equal(gw.accounts.getAccount('acc-1').authState, 'signed_in',
+      'C2: metadata expiry never mutates authState');
+
+    // Already expired is also due (not only the within-lead window).
+    await gw.sessionVault.put('acc-1', {
+      cookieHeader: COOKIE,
+      wsUrl: VALID_WS_URL,
+      upstreamAccountId: '123',
+      sessionExpiresAt: now - 60_000,
+    });
+    const work2 = await (await fetch(`${gw.baseUrl}/admin/api/keeper/work`, { headers: keeperAuth })).json();
+    assert.equal(work2.accounts.find((a) => a.accountId === 'acc-1').needs, 'reauth_due');
+  } finally {
+    await gw.close();
+    await fsp.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('admin keeper panel: status, refresh, cancel, and a clear answer when the sidecar is down', async () => {
   const dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'keeper-admin-'));
   const keeper = await startFakeKeeper();
