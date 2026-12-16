@@ -30,10 +30,10 @@
 | Log/Test | `npm test` **329/329** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-16 02:00Z)
+### A.2 Máy này (đo 2026-12-16 02:10Z)
 ```
-gateway   : ✅ UP — `/health` 200 (18990), server pid 21620 (cha `start-all.mjs` 10664), restart 2026-12-16 02:00Z
-            keeper 18993 : authOk=true, armed=true, mode=reactive, state=stale (pid 18296) · launchesLastHour=0
+gateway   : ✅ UP — `/health` 200 (18990), server pid 18128 (cha `start-all.mjs` 9084)
+            keeper 18993 : authOk=true, armed=true, mode=reactive, state=stale (pid 9724) · launchesLastHour=0
             limits    : auto 10/h · interactive 16/h · total 24/h · per-account 4/6/h
 data dir  : C:\Users\ciKrk\.quick-app2api
 accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN LẠI** (TTL 12h của lượt login 2026-12-15):
@@ -45,9 +45,9 @@ accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN L�
             `sessionState`: 4 expired (`effectiveExpired:4`, `expiringSoon:0`, `unknownExpiry:0`); authState vẫn `signed_in` (C2)
             modelStates: cả 4 verified quick-standard + quick-pro; quick-research unverified (alias của quick-pro — đúng thiết kế)
             `npm run login -- --status`: **4 account cần login**
-process   : cặp thật = `scripts/start-all.mjs` (10664) → `src/server.mjs` (21620) + `scripts/keeper.mjs` (18296);
+process   : cặp thật = `scripts/start-all.mjs` (9084) → `src/server.mjs` (18128) + `scripts/keeper.mjs` (9724);
             1 process `src/gateway-server.mjs` của **project KHÁC** (pid 20348) — ĐỪNG kill cái đó
-git       : origin = github.com/krkic91/quick-app2api · main = commit sửa mirror expiry + docs (xem `git log -1`)
+git       : origin = github.com/krkic91/quick-app2api · main = `d25b01a` (fix mirror + Neon review, đã push) + commit docs này
 test      : 329/329 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
