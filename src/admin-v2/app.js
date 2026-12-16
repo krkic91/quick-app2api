@@ -1136,13 +1136,15 @@ async function openSessionlessCleanup() {
     return;
   }
   if (!data.count) {
-    toast('Không có account nào thiếu phiên — pool sạch.', 'teal');
+    toast('Không có account nào thiếu phiên (sessionless = chưa có sealed session trong vault). '
+      + 'Account đã hết hạn vẫn có phiên trong vault nên KHÔNG bị dọn — dùng bộ lọc "Session expired" để xem.', 'teal');
     return;
   }
   openDialog({
-    title: `Dọn ${data.count} account chưa có phiên`,
-    description: 'Các account dưới đây không có cookie/wsUrl trong vault nên không thể chạy turn. '
-      + 'Account có phiên (như account đang dùng) KHÔNG bị ảnh hưởng.',
+    title: `Dọn ${data.count} account thiếu phiên (chưa có sealed session)`,
+    description: 'Các account dưới đây chưa có cookie/wsUrl sealed trong vault nên không thể chạy turn. '
+      + 'Account đã có phiên trong vault (kể cả phiên đã hết hạn) KHÔNG bị xoá. '
+      + 'Muốn xoá account đã hết hạn, mở drawer account đó rồi bấm Delete.',
     confirmLabel: 'Xoá các account này',
     danger: true,
     content: [
@@ -1209,7 +1211,11 @@ function accountsPage() {
             // unable to say what is on screen. So it starts with "Test model:" and then explains.
             { 'aria-label': 'Test model: the model the per-account Test button sends (not a filter)' })),
         // Review R18-E: sessionless records can never serve a turn; offer a preview-then-confirm purge.
-        btn('Clean up sessionless accounts', () => openSessionlessCleanup(), { class: 'compact quiet', id: 'cleanup-sessionless' }))),
+        btn('Clean up sessionless accounts', () => openSessionlessCleanup(), {
+          class: 'compact quiet',
+          id: 'cleanup-sessionless',
+          title: 'Chỉ dọn account chưa có sealed session trong vault — account có phiên (kể cả đã hết hạn) không bị xoá',
+        }))),
     el('div', { id: 'accounts-results' }, accountResults()),
   ];
 }
