@@ -283,8 +283,16 @@ export class AccountManager {
         const refreshOnce = async () => {
           const latest = (await this.stateStore?.loadCredentials?.(accountId)) ?? null;
           if (latest?.refreshToken && latest.refreshToken !== record.credentials.refreshToken) {
-            // Another process already rotated the token: adopt it instead of calling the IdP.
-            return { adopted: true, credentials: { ...record.credentials, ...latest } };
+            // Another process already rotated the token: adopt it instead of calling the IdP. Keep
+            // the RAM expiry mirror when the on-disk credentials (C3) do not carry it.
+            return {
+              adopted: true,
+              credentials: {
+                ...record.credentials,
+                ...latest,
+                sessionExpiresAt: latest?.sessionExpiresAt ?? record.credentials?.sessionExpiresAt ?? null,
+              },
+            };
           }
           const updated = await this.authFlow.refreshSession(latest ?? record.credentials, {
             signal: AbortSignal.timeout(this.refreshTimeoutMs),
@@ -292,12 +300,20 @@ export class AccountManager {
           // §34.12: a provider-token refresh replaces the *token*, not the browser session, so the
           // expiry must survive the spread. Dropping it would silently disable the §34.9 skip for every
           // account that ever refreshed a provider token (fail-OPEN — back to routing to a dead session).
+          // 2026-12-16 regression: `latest` comes from credentials.json, where C3 strips
+          // `sessionExpiresAt`; taking the expiry only from `latest` wrote `null` into the RAM
+          // mirror and made an EXPIRED session look "unknown ⇒ eligible" in /ready. Prefer an
+          // explicit value from latest, then the in-memory record mirror.
+          const baseCredentials = latest ?? record.credentials;
+          const preservedSessionExpiresAt = baseCredentials?.sessionExpiresAt
+            ?? record.credentials?.sessionExpiresAt
+            ?? null;
           return {
             adopted: false,
             credentials: {
-              ...(latest ?? record.credentials),
+              ...baseCredentials,
               ...updated,
-              sessionExpiresAt: (latest ?? record.credentials)?.sessionExpiresAt ?? null,
+              sessionExpiresAt: preservedSessionExpiresAt,
               accountId,
             },
           };

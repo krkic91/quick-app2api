@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { resolveSessionStatus, toUsableEpochMs } from '../../src/quick-wire/session-status.mjs';
 import { SessionVault } from '../../src/quick-wire/session-capture.mjs';
-import { createAccountRecord, serializeCredentials } from '../../src/gateway/state.mjs';
+import { createAccountRecord, serializeCredentials, isAccountEligible } from '../../src/gateway/state.mjs';
 import { AccountManager } from '../../src/gateway/accounts.mjs';
 import { AccountPool } from '../../src/gateway/pool.mjs';
 import { QuickProvider } from '../../src/quick-provider.mjs';
@@ -215,4 +215,63 @@ test('HANDOFF A: Admin UI renders sessionState instead of the legacy cookie-head
   assert.doesNotMatch(appJs, /a\.browserSession && a\.hasWsUrl && el\('small', \{ class: 'identity-flag', style: 'color:var\(--teal\)' \}, 'Live'\)/,
     'teal Live is no longer rendered directly from presence booleans');
   assert.match(appJs, /const showLive = a\.browserSession && a\.hasWsUrl && !sessionExpired && !sessionExpiring && !sessionUnknown/);
+});
+
+test('HANDOFF A regression 2026-12-16: refreshSingleFlight preserves the RAM expiry mirror', async () => {
+  // credentials.json never stores sessionExpiresAt (C3). Before the fix, refreshSingleFlight built
+  // the new credentials from `latest` (the on-disk copy) and wrote `sessionExpiresAt: null` back
+  // into RAM — turning an expired session into "unknown" so /ready reported 1 eligible/ready.
+  let saved = 0;
+  const stateStore = {
+    loadCredentials: async (accountId) => ({ accountId, accessToken: 'old', cookieSession: true }),
+    save: async () => { saved += 1; },
+  };
+  const mgr = new AccountManager({
+    stateStore,
+    authFlow: {
+      refreshSession: async (creds) => ({ ...creds, accessToken: 'rotated', cookieHeader: 'a=b' }),
+    },
+  });
+  await mgr.addAccount('acc-1', {
+    label: 'expired',
+    credentials: {
+      accessToken: 'old',
+      cookieSession: true,
+      cookieHeader: 'a=b',
+      wsUrl: 'wss://quick.aws.com/x',
+      sessionExpiresAt: NOW - HOUR,
+    },
+  });
+  const record = mgr.getAccount('acc-1');
+  record.authState = 'signed_in';
+
+  const out = await mgr.refreshSingleFlight('acc-1');
+  assert.equal(out.accessToken, 'rotated');
+  assert.equal(out.sessionExpiresAt, NOW - HOUR, 'the expiry mirror must survive a credentials.json round-trip');
+  assert.equal(record.credentials.sessionExpiresAt, NOW - HOUR);
+  assert.equal(isAccountEligible(record, { now: NOW }), false, 'an expired session must stay ineligible after refresh');
+  assert.ok(saved >= 1);
+
+  // The adopted-rotation branch must keep it too.
+  const mgr2 = new AccountManager({
+    stateStore: {
+      loadCredentials: async (accountId) => ({ accountId, accessToken: 'newer', refreshToken: 'rotated-rt' }),
+      save: async () => {},
+    },
+    authFlow: { refreshSession: async () => { throw new Error('must not call IdP when adopting'); } },
+  });
+  await mgr2.addAccount('acc-2', {
+    label: 'adopt',
+    credentials: {
+      accessToken: 'old',
+      refreshToken: 'old-rt',
+      cookieSession: true,
+      cookieHeader: 'a=b',
+      wsUrl: 'wss://quick.aws.com/x',
+      sessionExpiresAt: NOW - HOUR,
+    },
+  });
+  const adopted = await mgr2.refreshSingleFlight('acc-2');
+  assert.equal(adopted.accessToken, 'newer');
+  assert.equal(adopted.sessionExpiresAt, NOW - HOUR);
 });
