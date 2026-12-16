@@ -266,6 +266,36 @@ export function createGatewayServer({
   }
 
   const accounts = pool.accounts;
+  /**
+   * Read-time view of accounts + vault session metadata (HANDOFF A). Both /admin/api/overview
+   * (what the Admin UI actually assigns to S.accounts) and /admin/api/accounts must use this —
+   * enriching only one of them made cards render "Live" while /ready said 0 eligible.
+   * Never persisted, never mutates authState (C2/C3), explicit null state when no vault entry.
+   */
+  const accountsWithSessionState = () => accounts.listSafeAccounts().map((account) => {
+    let described = null;
+    try {
+      described = sessionVault ? sessionVault.describe(account.accountId) : null;
+    } catch {
+      described = null;
+    }
+    if (!described?.stored) {
+      return {
+        ...account,
+        sessionStored: false,
+        sessionState: null,
+        sessionExpiresAt: null,
+        effectiveExpiresAt: null,
+      };
+    }
+    return {
+      ...account,
+      sessionStored: true,
+      sessionState: described.sessionState ?? 'unknown',
+      sessionExpiresAt: described.sessionExpiresAt ?? null,
+      effectiveExpiresAt: described.effectiveExpiresAt ?? null,
+    };
+  });
   const security = adminSecurity ?? new AdminSecurity({ adminPassword: '', allowRemote: false });
   const resumption = requestResumption ?? new RequestResumption();
   const quotaJobs = quotaRefreshJobs ?? new QuotaRefreshJobs({ accounts });
@@ -952,7 +982,7 @@ export function createGatewayServer({
               : { available: false },
             readiness: pool.getReadiness(),
             settings: { ...accounts.settings },
-            accounts: accounts.listSafeAccounts(),
+            accounts: accountsWithSessionState(),
             apiKeys: accounts.listActiveApiKeys(),
             modelTelemetry: provider.telemetry.snapshot(),
           });
@@ -1087,34 +1117,9 @@ export function createGatewayServer({
         }
 
         if (method === 'GET' && url.pathname === '/admin/api/accounts') {
-          // Read-time join of vault session metadata (HANDOFF A). Never persisted, never mutates
-          // authState (C2/C3): `login_required` stays AWS-driven, while `sessionState` tells the UI
-          // whether the sealed session is still usable so an expired account cannot render "Live".
-          const accountsView = accounts.listSafeAccounts().map((account) => {
-            let described = null;
-            try {
-              described = sessionVault ? sessionVault.describe(account.accountId) : null;
-            } catch {
-              described = null;
-            }
-            if (!described?.stored) {
-              return {
-                ...account,
-                sessionStored: false,
-                sessionState: null,
-                sessionExpiresAt: null,
-                effectiveExpiresAt: null,
-              };
-            }
-            return {
-              ...account,
-              sessionStored: true,
-              sessionState: described.sessionState ?? 'unknown',
-              sessionExpiresAt: described.sessionExpiresAt ?? null,
-              effectiveExpiresAt: described.effectiveExpiresAt ?? null,
-            };
-          });
-          return sendJson(res, 200, { accounts: accountsView });
+          // Same helper as /admin/api/overview (the Admin UI's accounts source): read-time join of
+          // vault session metadata, never persisted and never mutating authState (C2/C3).
+          return sendJson(res, 200, { accounts: accountsWithSessionState() });
         }
 
         if (method === 'GET' && url.pathname === '/admin/api/accounts/login/status') {

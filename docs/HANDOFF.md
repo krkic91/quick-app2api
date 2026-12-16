@@ -30,10 +30,10 @@
 | Log/Test | `npm test` **329/329** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-15** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
-### A.2 Máy này (đo 2026-12-16 02:10Z)
+### A.2 Máy này (đo 2026-12-16 02:20Z)
 ```
-gateway   : ✅ UP — `/health` 200 (18990), server pid 18128 (cha `start-all.mjs` 9084)
-            keeper 18993 : authOk=true, armed=true, mode=reactive, state=stale (pid 9724) · launchesLastHour=0
+gateway   : ✅ UP — `/health` 200 (18990), server pid 23264 (cha `start-all.mjs` 21004)
+            keeper 18993 : authOk=true, armed=true, mode=reactive, state=stale (pid 8148) · launchesLastHour=0
             limits    : auto 10/h · interactive 16/h · total 24/h · per-account 4/6/h
 data dir  : C:\Users\ciKrk\.quick-app2api
 accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN LẠI** (TTL 12h của lượt login 2026-12-15):
@@ -45,9 +45,9 @@ accounts  : 4 · **cả 4 tier = `plus`** · **CẢ 4 PHIÊN ĐÃ HẾT HẠN L�
             `sessionState`: 4 expired (`effectiveExpired:4`, `expiringSoon:0`, `unknownExpiry:0`); authState vẫn `signed_in` (C2)
             modelStates: cả 4 verified quick-standard + quick-pro; quick-research unverified (alias của quick-pro — đúng thiết kế)
             `npm run login -- --status`: **4 account cần login**
-process   : cặp thật = `scripts/start-all.mjs` (9084) → `src/server.mjs` (18128) + `scripts/keeper.mjs` (9724);
+process   : cặp thật = `scripts/start-all.mjs` (21004) → `src/server.mjs` (23264) + `scripts/keeper.mjs` (8148);
             1 process `src/gateway-server.mjs` của **project KHÁC** (pid 20348) — ĐỪNG kill cái đó
-git       : origin = github.com/krkic91/quick-app2api · main = `d25b01a` (fix mirror + Neon review, đã push) + commit docs này
+git       : origin = github.com/krkic91/quick-app2api · main = commit fix `/admin/api/overview` + docs này (xem `git log -1`)
 test      : 329/329 (19 s) · lint 81 file (80 import) · test:extensions 5/5 · ui:smoke PASSED 2026-12-15
 
 > **Đừng tin `authState`/pool summary** để biết phiên còn sống hay không: nó chỉ đổi **sau khi** AWS trả
@@ -145,6 +145,7 @@ Bằng chứng cuối đợt: `npm test` **327/327** (18.2 s) · `npm run lint` 
 **Cập nhật 2026-12-16 02:00Z — fix lỗi RAM expiry mirror (báo cáo "hết session nhưng hiện live"):**
 - Nguyên nhân: `refreshSingleFlight()` (`src/gateway/accounts.mjs`) lấy `latest` từ `credentials.json` (C3 đã strip `sessionExpiresAt`) rồi gán `sessionExpiresAt: ... ?? null` → account expired thành "unknown" ⇒ `isAccountEligible` cho qua. Journal 01:50:07/09Z ghi 2 request `UPSTREAM_SESSION_EXPIRED` trên `alphajump` (nút Test phiên hết hạn) kích hoạt refresh ⇒ `/ready` báo `ready:true eligibleAccounts:1` trong khi vault báo 4 expired (Overview Routing xanh "1 eligible / ready"). Ngoài ra tab browser mở từ trước deploy có thể còn giữ `app.js` cũ trong bộ nhớ → cần F5.
 - Fix (sau review Neon): `refreshSingleFlight` resolve expiry theo thứ tự `updated.sessionExpiresAt → vault describe → latest → RAM mirror` ở cả nhánh refresh và adopted-rotation (Neon bắt: bản đầu clobber `updated.sessionExpiresAt` và không thấy vault mới hơn khi re-login ngoài luồng). Regression tests thêm vào `test/unit/session-state-display.test.mjs` (8 test) + cập nhật pin §34.12. Restart: `/ready ready=false eligibleAccounts=0`, sessions/accounts 4 expired, `login --status` 4 EXPIRED. `npm test` **329/329**, lint 81 file. Neon cũng lưu ý `sessionExpiresAt=null` là "unknown" fail-open có chủ đích (C2/§34.9, phiên cURL dán tay phải routable) — giữ nguyên; forced Test trên phiên hết hạn là hành động operator, có thể bỏ qua refreshSingleFlight ở đợt sau.
+- **Cập nhật 02:20Z — fix UI vẫn hiện "Live" dù F5:** UI `refresh()` lấy `S.accounts` từ `/admin/api/overview.accounts`; endpoint đó vẫn trả `accounts.listSafeAccounts()` chưa enrich (chỉ `/admin/api/accounts` được enrich) ⇒ `sessionStored/sessionState` undefined, `showLive` rơi về nhánh cũ ⇒ cả 4 card hiện **Live** bất chấp API sessions đã đúng `expired`. Fix: helper `accountsWithSessionState()` dùng chung cho cả `/admin/api/overview` và `/admin/api/accounts`; test contract so khớp hai endpoint. Bằng chứng headless Chrome trên gateway thật: DOM `#accounts` có **4 `Session expired`, 0 `Live`**; `#sessions` có 4 badge `expired`.
 
 ### Đợt 2026-12-15 — đóng B5, B10, B9
 

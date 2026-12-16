@@ -189,6 +189,16 @@ test('HANDOFF A: accounts + sessions APIs expose sessionState, keep authState AW
       assert.equal(accountsById['acc-none'].sessionState, null);
       assert.equal(accountsById['acc-live'].sessionState, 'live');
 
+      // The Admin UI assigns S.accounts from /admin/api/overview (not /accounts); both must carry
+      // the vault session metadata or the cards fall back to the old presence booleans ("Live").
+      const overviewBody = await (await admin('/admin/api/overview')).json();
+      const overviewById = Object.fromEntries(overviewBody.accounts.map((row) => [row.accountId, row]));
+      for (const id of ['acc-live', 'acc-expired', 'acc-none']) {
+        assert.equal(overviewById[id].sessionState, accountsById[id].sessionState, `/overview sessionState for ${id}`);
+        assert.equal(overviewById[id].sessionStored, accountsById[id].sessionStored, `/overview sessionStored for ${id}`);
+        assert.equal(overviewById[id].effectiveExpiresAt, accountsById[id].effectiveExpiresAt, `/overview expiry for ${id}`);
+      }
+
       const readiness = await (await fetchLoopback(`${baseUrl}/ready`)).json();
       assert.equal(readiness.eligibleAccounts, 1, 'expired metadata session is soft-skipped, sessionless is not routable');
     } finally {
