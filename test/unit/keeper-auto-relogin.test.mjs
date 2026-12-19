@@ -14,6 +14,7 @@ function makeHarness({
   work,
   afterWork = null,
   googleSessions = {},
+  idpSessions = null,
   harvestResult = {},
   configOverrides = {},
 } = {}) {
@@ -81,6 +82,14 @@ function makeHarness({
         if (!entry) return { hasGoogleSession: false, names: [], visited: [], reason: 'NO_GOOGLE_AUTH_COOKIE' };
         return { names: [], visited: [], ...entry };
       },
+      ...(idpSessions ? {
+        detectIdpSession: (profileDir) => {
+          const accountId = profileDir.split(/[\\/]/).pop();
+          const entry = idpSessions[accountId];
+          if (!entry) return { hasIdpSession: false, idp: null, names: [], reason: 'NO_IDP_SESSION' };
+          return { names: [], ...entry };
+        },
+      } : {}),
       launchChrome: async (options) => {
         launches.push(options);
         return {
@@ -163,7 +172,39 @@ test('auto re-login: tick runs cdp-clean only for Google-SSO reauth_due and skip
   assert.match(h.logs.map((l) => `${l.message}:${JSON.stringify(l.data ?? {})}`).join('\n'),
     /keeper\.auto_relogin_start.*acc-sso/);
   assert.match(h.logs.map((l) => `${l.message}:${JSON.stringify(l.data ?? {})}`).join('\n'),
-    /keeper\.auto_relogin_skipped.*acc-manual.*NO_GOOGLE_SESSION/);
+    /keeper\.auto_relogin_skipped.*acc-manual.*NO_IDP_SESSION/);
+});
+
+test('auto re-login: an AWS Sign-in profile (no Google cookie, e.g. alphajump) is auto-launched too', async () => {
+  // HANDOFF §32 C1-waiver: the gate used to ask "Google?" only, so an account whose IdP is AWS
+  // Sign-in (persistent `aws-usi-authn` / `awsd2c-token*`) was skipped every tick. `detectIdpSession`
+  // is the detector that knows both families; this proves the tick path launches it.
+  const h = makeHarness({
+    work: {
+      enabled: true,
+      accounts: [
+        { accountId: 'acc-alphajump', needs: 'reauth_due', upstreamAccountId: '123', sessionExpiresAt: NOW + 60_000 },
+      ],
+    },
+    idpSessions: {
+      'acc-alphajump': { hasIdpSession: true, idp: 'aws-signin', reason: 'AWS_SIGNIN_SESSION_OK' },
+    },
+  });
+  await h.keeper.tick();
+  assert.equal(h.launches.length, 1, 'the AWS Sign-in account must be auto-launched');
+  assert.equal(h.launches[0].mode, 'cdp-clean');
+  assert.match(h.launches[0].profileDir, /acc-alphajump$/);
+  assert.equal(h.signInCalls[0].autoClickSignIn, true);
+  assert.equal(h.sessionPosts[0].accountId, 'acc-alphajump');
+
+  const skipped = makeHarness({
+    work: { enabled: true, accounts: [{ accountId: 'acc-none', needs: 'reauth_due', sessionExpiresAt: NOW }] },
+    idpSessions: { 'acc-none': { hasIdpSession: false, reason: 'NO_AWS_SIGNIN_COOKIE' } },
+  });
+  await skipped.keeper.tick();
+  assert.equal(skipped.launches.length, 0, 'no IdP session on either family => never launch');
+  assert.ok(skipped.logs.some((l) => l.message === 'keeper.auto_relogin_skipped'
+    && l.data?.accountId === 'acc-none' && /NO_IDP_SESSION/.test(l.data.reason)));
 });
 
 test('auto re-login: missing_ws headless refresh runs before reauth_due to avoid starvation', async () => {
@@ -194,7 +235,7 @@ test('auto re-login: non-Google / unreadable-Google profiles and disabled config
   await noGoogle.keeper.tick();
   assert.equal(noGoogle.launches.length, 0);
   assert.ok(noGoogle.logs.some((l) => l.message === 'keeper.auto_relogin_skipped'
-    && l.data?.accountId === 'acc-manual' && /NO_GOOGLE_SESSION/.test(l.data.reason)));
+    && l.data?.accountId === 'acc-manual' && /NO_IDP_SESSION/.test(l.data.reason)));
 
   const unknown = makeHarness({
     work: { enabled: true, accounts: [{ accountId: 'acc-locked', needs: 'reauth_due', sessionExpiresAt: NOW }] },
@@ -203,7 +244,7 @@ test('auto re-login: non-Google / unreadable-Google profiles and disabled config
   await unknown.keeper.tick();
   assert.equal(unknown.launches.length, 0, 'unreadable DB must not be treated as no session nor launched');
   assert.ok(unknown.logs.some((l) => l.message === 'keeper.auto_relogin_skipped'
-    && /GOOGLE_SESSION_UNKNOWN/.test(l.data?.reason ?? '')));
+    && /IDP_SESSION_UNKNOWN/.test(l.data?.reason ?? '')));
 
   const disabled = makeHarness({
     work: { enabled: true, accounts: [{ accountId: 'acc-sso', needs: 'reauth_due', sessionExpiresAt: NOW }] },

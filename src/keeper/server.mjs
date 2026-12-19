@@ -26,7 +26,7 @@ import {
 import { harvestSession, waitForSignIn, waitForPageUrl, QUICK_ORIGIN } from './harvest.mjs';
 import { createKeeperState, KeeperConflict, MIN_RUNTIME_ARM_MS, MAX_RUNTIME_ARM_MS } from './state.mjs';
 import { profileDirForAccount } from './config.mjs';
-import { detectGoogleSession } from './google-session.mjs';
+import { detectGoogleSession, detectIdpSession } from './google-session.mjs';
 
 /** Compact a profile created outside an interactive login only when it grew past this ceiling. */
 const COMPACT_THRESHOLD_BYTES = 25 * 1024 * 1024;
@@ -93,6 +93,10 @@ export function createKeeper({ config, deps = {} }) {
   const harvest = deps.harvestSession ?? harvestSession;
   const waitSignIn = deps.waitForSignIn ?? waitForSignIn;
   const detectGoogleProbe = deps.detectGoogleSession ?? detectGoogleSession;
+  // HANDOFF §32 (C1-waiver): the probe the keeper actually needs answers for BOTH IdP families —
+  // Google SSO *and* AWS Sign-in. Tests inject it as `detectIdpSession`; without it we adapt the
+  // Google probe (real or mocked) below, so a Google-only mock keeps its old meaning.
+  const detectIdpProbe = deps.detectIdpSession ?? null;
   const resolveChrome = deps.resolveChromePath ?? resolveChromePath;
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
@@ -124,7 +128,7 @@ export function createKeeper({ config, deps = {} }) {
   let currentProfileDir = null;
   let lastRunHarvested = false;
   let lastCompaction = null;
-  const googleSessionCache = new Map(); // accountId -> { value, reason, expiresAt }
+  const idpSessionCache = new Map(); // accountId -> { value, reason, expiresAt }
   const autoReloginBlocked = new Map(); // accountId -> { reason, sticky?, minExpiresAt?, at }
   const autoSkipLoggedAt = new Map(); // `${accountId}:${reason}` -> last log ms
   const autoReloginOutcomes = new Map(); // accountId -> { outcome, at, consecutiveFailures, durationMs }
@@ -178,18 +182,58 @@ export function createKeeper({ config, deps = {} }) {
    * definitive answer, 1 min for an unreadable/locked DB) so the 20s poll does not reopen SQLite
    * every tick. `null` (unknown) is never treated as "no session": we skip and retry next tick.
    */
-  function probeGoogleSession(profileDir, accountId) {
-    const cached = googleSessionCache.get(accountId);
+  /**
+   * Normalise any probe result to one shape: `{ hasIdpSession, idp, names, reason, ... }`.
+   * A probe that only knows Google (`{hasGoogleSession}` — the older test doubles) is still valid:
+   * `true` ⇒ an IdP session; `null` ⇒ unreadable DB (never treated as "no"); `false` ⇒ none.
+   */
+  function rawIdpProbe(profileDir) {
+    if (detectIdpProbe) return detectIdpProbe(profileDir);
+    const g = detectGoogleProbe(profileDir);
+    if (!g) return null;
+    if (typeof g.hasIdpSession === 'boolean' || g.hasIdpSession === null) return g;
+    const google = g.hasGoogleSession;
+    const aws = g.hasAwsSigninSession ?? false;
+    const undetermined = google === null || g.hasAwsSigninSession === null;
+    const hasSession = google === true || aws === true ? true : (undetermined ? null : false);
+    const awsReason = g.awsReason ?? null;
+    return {
+      hasIdpSession: hasSession,
+      idp: google === true ? 'google' : (aws === true ? 'aws-signin' : null),
+      names: google === true ? (g.names ?? []) : (aws === true ? (g.awsNames ?? []) : []),
+      reason: hasSession === true
+        ? (google === true ? 'OK' : (awsReason ?? 'AWS_SIGNIN_SESSION_OK'))
+        : (awsReason && awsReason.startsWith('AWS_SIGNIN') ? awsReason : (g.reason ?? 'NO_GOOGLE_AUTH_COOKIE')),
+      google,
+      awsSignin: aws,
+      awsNames: g.awsNames ?? [],
+      visited: g.visited ?? [],
+      googleReason: g.reason,
+      awsReason,
+      dbState: g.dbState,
+      dbPath: g.dbPath,
+    };
+  }
+
+  /**
+   * Probe whether an account profile holds a usable, long-lived IdP session (Google SSO or AWS
+   * Sign-in) — cached (10 min for a definitive answer, 1 min for an unreadable/locked DB) so the 20s
+   * poll does not reopen SQLite every tick. `null` (unknown) is never treated as "no": skip + retry.
+   */
+  function probeIdpSession(profileDir, accountId) {
+    const cached = idpSessionCache.get(accountId);
     if (cached && cached.expiresAt > now()) return { value: cached.value, reason: cached.reason };
     let probe = null;
     try {
-      probe = detectGoogleProbe(profileDir);
+      probe = rawIdpProbe(profileDir);
     } catch {
       probe = null;
     }
-    const value = probe && typeof probe.hasGoogleSession === 'boolean' ? probe.hasGoogleSession : null;
-    const reason = probe?.reason ?? 'GOOGLE_SESSION_UNKNOWN';
-    googleSessionCache.set(accountId, {
+    const value = probe && (typeof probe.hasIdpSession === 'boolean' || probe.hasIdpSession === null)
+      ? probe.hasIdpSession
+      : null;
+    const reason = probe?.reason ?? 'IDP_SESSION_UNKNOWN';
+    idpSessionCache.set(accountId, {
       value,
       reason,
       expiresAt: now() + (value === null ? 60_000 : 10 * 60_000),
@@ -256,26 +300,30 @@ export function createKeeper({ config, deps = {} }) {
         startUrl: `${QUICK_ORIGIN}/`,
         mode: mode === 'cdp-clean' ? 'cdp-clean' : (mode === 'seed' ? 'seed' : 'harvest'),
       });
-      let googleSession = null;
+      let idpSession = null;
       try {
-        const probe = detectGoogleProbe(profileDir);
+        const probe = rawIdpProbe(profileDir);
         // `visited` separates "Google was only visited" from "Google was signed in" in the log, so a
         // 409 refusal can be diagnosed from evidence instead of re-opening Chrome to check (R38).
-        googleSession = {
-          hasSession: probe.hasGoogleSession,
-          names: probe.names,
-          visited: probe.visited ?? [],
-          reason: probe.reason,
+        idpSession = {
+          hasSession: probe?.hasIdpSession ?? probe?.hasGoogleSession ?? null,
+          idp: probe?.idp ?? null,
+          hasGoogleSession: probe?.google ?? probe?.hasGoogleSession ?? null,
+          hasAwsSigninSession: probe?.awsSignin ?? probe?.hasAwsSigninSession ?? null,
+          names: probe?.names ?? [],
+          awsNames: probe?.awsNames ?? [],
+          visited: probe?.visited ?? [],
+          reason: probe?.reason ?? null,
         };
       } catch {
-        googleSession = null;
+        idpSession = null;
       }
       log('info', 'keeper.launch', {
         accountId,
         mode,
         headless: mode === 'refresh',
         fingerprint,
-        googleSession,
+        googleSession: idpSession,
       });
 
       if (mode === 'seed') {
@@ -598,22 +646,25 @@ export function createKeeper({ config, deps = {} }) {
     // renamed, no `node:sqlite`) never blocks the operator.
     if (mode === 'cdp-clean' && !config.allowCdpFreshLogin) {
       const profileDir = profileDirForAccount(config.profileRoot, accountId);
-      const google = detectGoogleSession(profileDir);
-      if (google.hasGoogleSession === false) {
-        log('warn', 'keeper.cdp_needs_google_session', {
+      const idp = rawIdpProbe(profileDir);
+      if (idp && idp.hasIdpSession === false) {
+        log('warn', 'keeper.cdp_needs_idp_session', {
           accountId,
-          reason: google.reason,
+          idp: idp.idp ?? null,
+          reason: idp.reason,
           // Names only, never values. Empty `names` means no auth cookie; `visited` then shows whether
           // Google was reached at all (a profile that only holds `__Host-GAPS` visited but never
           // signed in — that distinction is the difference between "guard is wrong" and "guard is right").
-          names: google.names,
-          visited: google.visited ?? [],
+          names: idp.names ?? [],
+          awsNames: idp.awsNames ?? [],
+          awsReason: idp.awsReason ?? null,
+          visited: idp.visited ?? [],
         });
         throw keeperError('KEEPER_CDP_NEEDS_GOOGLE_SESSION',
-          'Chrome có cổng debug (CDP) không thể đăng nhập Google lần đầu — Google trả "This browser '
-          + 'or app may not be secure". Dùng "Đăng nhập (Chrome)" (mode seed: Chrome sạch, không cổng '
-          + 'debug) rồi đóng cửa sổ khi xong. Mode này chỉ dùng được khi profile ĐÃ có phiên Google '
-          + '(đăng nhập lại account đang sống) hoặc với IdP không phải Google. '
+          'Chrome có cổng debug (CDP) không thể đăng nhập IdP lần đầu — cần profile ĐÃ có phiên IdP '
+          + '(Google SSO hoặc AWS Sign-in). Dùng "Đăng nhập (Chrome)" (mode seed: Chrome sạch, không cổng '
+          + 'debug) rồi đóng cửa sổ khi xong. Mode này chỉ dùng được khi profile ĐÃ có phiên IdP '
+          + '(đăng nhập lại account đang sống). '
           + 'Bỏ qua guard: QUICK_KEEPER_ALLOW_CDP_FRESH_LOGIN=1.',
           { status: 409 });
       }
@@ -632,7 +683,7 @@ export function createKeeper({ config, deps = {} }) {
     // manual recovery is never blocked by a previous auto attempt.
     autoReloginBlocked.delete(accountId);
     autoReloginOutcomes.delete(accountId);
-    googleSessionCache.delete(accountId);
+    idpSessionCache.delete(accountId);
     const ticket = mode === 'refresh' && state.hasSeedTicket(accountId);
     const manualCheck = state.canLaunch({ manual: true, accountId, budget: 'interactive', ticket });
     if (!manualCheck.ok) {
@@ -880,11 +931,11 @@ export function createKeeper({ config, deps = {} }) {
           continue;
         }
         const profileDir = profileDirForAccount(config.profileRoot, next.accountId);
-        const google = probeGoogleSession(profileDir, next.accountId);
-        if (google.value !== true) {
+        const idp = probeIdpSession(profileDir, next.accountId);
+        if (idp.value !== true) {
           logAutoSkipOnce(
             next.accountId,
-            google.value === null ? `GOOGLE_SESSION_UNKNOWN_${google.reason}` : `NO_GOOGLE_SESSION_${google.reason}`,
+            idp.value === null ? `IDP_SESSION_UNKNOWN_${idp.reason}` : `NO_IDP_SESSION_${idp.reason}`,
           );
           continue;
         }
@@ -911,7 +962,7 @@ export function createKeeper({ config, deps = {} }) {
           consecutiveFailures: outcome === 'success' ? 0 : (previousOutcome?.consecutiveFailures ?? 0) + 1,
           durationMs,
         });
-        if (outcome !== 'success') googleSessionCache.delete(next.accountId);
+        if (outcome !== 'success') idpSessionCache.delete(next.accountId);
         log('info', 'keeper.auto_relogin_result', {
           accountId: next.accountId,
           needs: next.needs,

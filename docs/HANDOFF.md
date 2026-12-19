@@ -25,9 +25,9 @@
 | Model → tier | `quick-standard`→`balanced` · `quick-pro`→`smart` · `quick-research`→alias `quick-pro`. Đo thật: 3 tier = **sonnet / opus** và `fast`=haiku **không có đường qua API** (§27.6, §29.9). **2026-12-14: cả 4 account = `plus`** (`source: official`, đo qua quota API) |
 | Session | Cookie `aws-ds-access-token`, **TTL đúng 12.0h**. `sessionExpiresAt` persist trong vault; `describe()` trả `sessionState` (`unknown\|live\|expiring\|expired`) + `effectiveExpiresAt`, dùng chung cho UI/API/`/ready` (HANDOFF A, 2026-12-15) |
 | **Bảo vệ phiên** | `isAccountEligible()` **soft-skip** account có `sessionExpiresAt - now <= 15'` (env `QUICK_SESSION_SKEW_MS`). Nếu **cả pool** trong skew ⇒ **lượt 2** chọn account còn hạn xa nhất rồi mới bỏ cuộc (§34.9, §34.14) |
-| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15). **Auto re-login B7** (2026-12-16): reactive+armed tự `cdp-clean` + bấm "Sign in" cho profile Google-SSO khi còn ≤30' (`QUICK_KEEPER_AUTO_RELOGIN=0` tắt), cap 3/account/24h; `alphajump` (không Google SSO) vẫn login tay `seed` |
+| Keeper | Sidecar riêng (`npm start` chạy cả gateway + keeper, **KHÔNG autostart**). `sessionAutomation = reactive`. Budgets tách: auto 10/h · interactive 16/h (sign-in + harvest sau seed) · total 24/h · per-account 4/6/h; seed cấp ticket 5' cho harvest; `.env` tới được keeper (HANDOFF B, 2026-12-15). **Auto re-login B7** (2026-12-16): reactive+armed tự `cdp-clean` + bấm "Sign in" cho profile có phiên IdP bền khi còn ≤30' (`QUICK_KEEPER_AUTO_RELOGIN=0` tắt), cap 3/account/24h. **C1-waiver (2026-12-19)**: `detectIdpSession` nhận **cả Google SSO lẫn AWS Sign-in** (`aws-usi-authn`/`awsd2c-token*` persistent, exp 2027) ⇒ `alphajump` hết bị skip, vào cùng đường auto |
 | Admin UI | 7 route + Playground. Sessions: cảnh báo **60'** + p99 latency; bảng/card dùng `sessionState` nên phiên hết hạn hiện **Session expired** (khác "Sign-in needed" của AWS 302/401), có filter **Session expired**; unknown hiện "Expiry unknown" (không teal Live) |
-| Log/Test | `npm test` **340/340** (19 s, có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-16** |
+| Log/Test | `npm test` **346/346** (có `--test-timeout=120000`) · `npm run lint` OK **81 file** (80 import) · `npm run test:extensions` **5/5 chạy thật in-process** · `npm run ui:smoke` **PASSED 2026-12-16** |
 | **Fallback phiên** | `sessionFallback {events, byAccount, skewMinutes}` trong `GET /admin/api/diagnostics` + panel **Settings → Advanced**; harness `ui:smoke` assert **cả panel trên trang** và **payload đã bỏ `byAccount`** (B3, đóng 2026-12-14) |
 
 ### A.2 Máy này (đo 2026-12-16 04:45Z)
@@ -38,7 +38,7 @@ gateway   : ✅ UP — `/health` 200 (18990), server pid 22992 (cha `start-all.m
             auto-relogin: enabled · lead 30m · cap 3/account/24h · blocked {} · outcomes ai.usage/legend961/hn96 = success
 data dir  : C:\Users\ciKrk\.quick-app2api
 accounts  : 4 · **cả 4 tier = `plus`** · **cả 4 signed_in + live**:
-            acc_1094cfbec688 (alphajump) live — login tay 03:12Z, hết hạn 2026-12-16 15:10:31Z (không Google SSO)
+            acc_1094cfbec688 (alphajump) live — login tay 03:12Z, hết hạn 2026-12-16 15:10:31Z (IdP **AWS Sign-in**, KHÔNG phải Google — từ 2026-12-19 đủ điều kiện auto re-login qua `detectIdpSession`)
             acc_28bb7386cd64 (ai.usage)  live — auto re-login 04:41:12Z (30.9s), hết hạn 16:40:54Z
             acc_d7623d5b9cd7 (legend961) live — auto re-login 04:42:37Z (35.5s), hết hạn 16:42:13Z
             acc_dc68f3bce1c7 (hn96)      live — auto re-login 04:43:53Z (31.7s), hết hạn 16:43:35Z
@@ -115,7 +115,7 @@ B6 đóng **kèm một ngoại lệ đã ghi**: 1 lần cả suite **treo >5 ph�
 
 | # | Điều đã chốt | Lý do (1 dòng) |
 |---|---|---|
-| C1 | **Mở băng B7 có giới hạn (2026-12-16)** — chỉ auto re-login cho profile **Google-SSO** (cdp-clean + auto-click nghiêm ngặt, reactive+armed, lead 30m, cap 3/account/24h, block no-extension/wrong-account); `alphajump` vẫn manual; **vẫn KHÔNG proactive headless refresh để gia hạn** | Đo thật 3 ca: 30.9/35.5/31.7s (p95 35.5s < 240s); proactive refresh chỉ đọc cookie cũ nên vô ích; council gate giữ là tiêu chí đánh giá khi đổi default, không chặn mở băng có allowlist |
+| C1 | **Mở băng B7 có giới hạn (2026-12-16)** — chỉ auto re-login cho profile **Google-SSO** (cdp-clean + auto-click nghiêm ngặt, reactive+armed, lead 30m, cap 3/account/24h, block no-extension/wrong-account). ⚠️ **[WAIVER 2026-12-19]** mở rộng sang **AWS Sign-in** (IdP của `alphajump`) — cùng bản chất: cookie IdP persistent exp 2027; detector `detectIdpSession` thay `detectGoogleSession===true` ở tick + guard `cdp-clean`; **vẫn KHÔNG proactive headless refresh để gia hạn** | Đo thật 3 ca: 30.9/35.5/31.7s (p95 35.5s < 240s); proactive refresh chỉ đọc cookie cũ nên vô ích; council gate giữ là tiêu chí đánh giá khi đổi default, không chặn mở băng có allowlist |
 | C2 | **Không dời việc chặn phiên sang `authState`** từ metadata | §34.9: đồng hồ lệch / vault cũ ⇒ tự khoá account còn sống. Chỉ **soft-skip** khi routing; `reauth_required` chỉ do AWS (302/401) |
 | C3 | **Không lưu `sessionExpiresAt` vào `credentials.json`** | Vault là nguồn duy nhất; bản sao thứ hai sẽ lệch (§34.12) |
 | C4 | **Không gộp `parseCookieExpiry` với `parseSessionCookieExpiry`** | Hàm đầu nuôi `hydrate()` → 401 (nhánh auth); hàm sau chỉ là metadata (§28.4) |
@@ -148,6 +148,20 @@ Bằng chứng cuối đợt: `npm test` **327/327** (18.2 s) · `npm run lint` 
 - Fix (sau review Neon): `refreshSingleFlight` resolve expiry theo thứ tự `updated.sessionExpiresAt → vault describe → latest → RAM mirror` ở cả nhánh refresh và adopted-rotation (Neon bắt: bản đầu clobber `updated.sessionExpiresAt` và không thấy vault mới hơn khi re-login ngoài luồng). Regression tests thêm vào `test/unit/session-state-display.test.mjs` (8 test) + cập nhật pin §34.12. Restart: `/ready ready=false eligibleAccounts=0`, sessions/accounts 4 expired, `login --status` 4 EXPIRED. `npm test` **329/329**, lint 81 file. Neon cũng lưu ý `sessionExpiresAt=null` là "unknown" fail-open có chủ đích (C2/§34.9, phiên cURL dán tay phải routable) — giữ nguyên; forced Test trên phiên hết hạn là hành động operator, có thể bỏ qua refreshSingleFlight ở đợt sau.
 - **Cập nhật 02:20Z — fix UI vẫn hiện "Live" dù F5:** UI `refresh()` lấy `S.accounts` từ `/admin/api/overview.accounts`; endpoint đó vẫn trả `accounts.listSafeAccounts()` chưa enrich (chỉ `/admin/api/accounts` được enrich) ⇒ `sessionStored/sessionState` undefined, `showLive` rơi về nhánh cũ ⇒ cả 4 card hiện **Live** bất chấp API sessions đã đúng `expired`. Fix: helper `accountsWithSessionState()` dùng chung cho cả `/admin/api/overview` và `/admin/api/accounts`; test contract so khớp hai endpoint. Bằng chứng headless Chrome trên gateway thật: DOM `#accounts` có **4 `Session expired`, 0 `Live`**; `#sessions` có 4 badge `expired`.
 
+
+### Đợt 2026-12-19 — C1-waiver: auto re-login cho AWS Sign-in (`alphajump`)
+
+Câu hỏi của operator: *"3 account kia mở browser là tự login, `alphajump` cũng mở browser là tự get session mới — sao không tự động?"* → **đúng**; câu "không Google SSO" trước đây là **chẩn đoán thiếu**, không phải giới hạn của IdP.
+
+| Việc | Kết quả | Bằng chứng |
+|---|---|---|
+| **Đo thật cookie DB** (host/tên/expiry, không đọc value) | `acc_1094cfbec688`: `.signin.aws aws-usi-authn` (exp **2027-01-06 & 2027-03-07**), `.us-east-1.sso.signin.aws awsd2c-token-c` + `.us-east-1.signin.aws awsd2c-token-c` (exp **2027-12-07**), `.aws.amazon.com awsd2c-token` (exp **2027-12-07**), `persist=1`. 3 profile Google có `accounts.google.com LSID` / `.google.com SID…` exp 2028 | IdP session **sống hàng tháng–năm**, lâu hơn cookie Quick 12h — đúng hình dạng Google-SSO |
+| **Detector** | `src/keeper/google-session.mjs`: thêm `AWS_SIGNIN_AUTH_COOKIE_NAMES` + `isAwsSigninHost` (dot-anchored, loại look-alike) + `awsNames`/`awsReason` trong `detectGoogleSession`; export mới **`detectIdpSession`** = Google SSO **hoặc** AWS Sign-in (`hasIdpSession`, `idp`); AWS phải persistent + expires > now+30m (session cookie `expires=0` **không** tính) | chạy trên profile thật: alphajump → `{hasIdpSession:true, idp:'aws-signin'}`; google → `{idp:'google'}` |
+| **2 gate của keeper** | `src/keeper/server.mjs`: tick `probeGoogleSession` → `probeIdpSession` (cache `idpSessionCache`, same TTL 10m/1m), skip log `NO_IDP_SESSION_*` / `IDP_SESSION_UNKNOWN_*`; guard `cdp-clean` dùng `rawIdpProbe` (`hasIdpSession===false` mới refuse — fail-open giữ nguyên); launch log `googleSession: idpSession` (kèm `idp`, `awsNames`) | `node --check` OK |
+| **Không đổi** | auto-click **chỉ** `quick.aws.com` + `waiting_login` (không click trang IdP); `stopOnIdp:false` nên redirect qua `signin.aws` chờ quay lại; wrong-account sticky, NO_EXTENSION, cap 3/24h, lead 30m, budgets giữ nguyên | |
+| **Test mới** | `test/unit/idp-session-aws.test.mjs` (host match/look-alike, persistent vs session cookie, expired, <30m, fail-open null) · `keeper-auto-relogin.test.mjs`: tick auto-launch cho `idp:'aws-signin'`, skip `NO_IDP_SESSION` · `r36-google-signin-guard.test.mjs` R45: `cdp-clean` **được** với profile AWS-Sign-in, **từ chối** look-alike/expired/session-cookie | `npm test` **346/346** · `npm run lint` OK 81 file (80 import) |
+
+> **Việc cần operator sau khi merge**: restart cặp `npm start` (keeper 18993 đang chạy code cũ) rồi để tick tự bắt `reauth_due` (≤30m trước exp) — hoặc bấm **"Quick test (CDP)"** ở drawer `alphajump` để kiểm một lần: mong đợi `signed_in` ~30–40s + `aws-ds-access-token` exp mới +12h. Nếu IdP lại hỏi password/MFA ⇒ sticky/không thành công, quay về `seed` tay (khi đó mới kết luận phải manual).
 
 ### Đợt 2026-12-16 — mở băng B7: auto re-login cho Google-SSO profiles
 

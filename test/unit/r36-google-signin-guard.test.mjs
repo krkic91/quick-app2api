@@ -240,6 +240,90 @@ test('R36: the keeper refuses cdp-clean without a Google session, and allows it 
   assert.doesNotThrow(() => makeKeeper(true).requestRefresh({ accountId: 'acc-fresh', mode: 'cdp-clean' }));
 });
 
+test('R45: cdp-clean is allowed for an AWS Sign-in profile (alphajump), refused on a look-alike/expired/session cookie', async () => {
+  const { createKeeper } = await import('../../src/keeper/server.mjs');
+  const { readKeeperConfig } = await import('../../src/keeper/config.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const profileRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'r45-'));
+  const profile = path.join(profileRoot, 'acc-alphajump');
+  await fsp.mkdir(path.join(profile, 'Default', 'Network'), { recursive: true });
+  const dbFile = path.join(profile, 'Default', 'Network', 'Cookies');
+
+  const makeKeeper = (allowCdpFreshLogin) => createKeeper({
+    config: {
+      ...readKeeperConfig({ QUICK_KEEPER_TOKEN: 'x'.repeat(32) }),
+      url: 'http://127.0.0.1:0',
+      gateway: 'http://127.0.0.1:1',
+      token: 'x'.repeat(32),
+      tokenSource: 'test',
+      profileRoot,
+      legacyProfileDir: null,
+      chromePath: '/fake/chrome',
+      armed: true,
+      mode: 'reactive',
+      pollMs: 20_000,
+      loginTimeoutMs: 1_000,
+      harvestTimeoutMs: 1_000,
+      maxLaunchesPerHour: 10,
+      cooldownMs: 0,
+      allowCdpLogin: true,
+      allowCdpFreshLogin,
+    },
+    deps: { log: () => {}, platform: 'linux' },
+  });
+
+  const CHROME_EPOCH_OFFSET_MICROS = 11_644_473_600_000_000n;
+  const futureMicros = () => (BigInt(Date.now() + 86_400_000) * 1_000n + CHROME_EPOCH_OFFSET_MICROS).toString();
+  const pastMicros = () => (BigInt(Date.now() - 3_600_000) * 1_000n + CHROME_EPOCH_OFFSET_MICROS).toString();
+
+  const reset = (rows) => {
+    const db = new DatabaseSync(dbFile);
+    db.exec('drop table if exists cookies');
+    db.exec('create table cookies (host_key text, name text, value text, is_persistent int, expires_utc int)');
+    const ins = db.prepare('insert into cookies (host_key, name, value, is_persistent, expires_utc) values (?, ?, ?, ?, ?)');
+    for (const row of rows) ins.run(row.host, row.name, 'redacted', row.persistent, row.expires);
+    db.close();
+  };
+
+  // The measured alphajump shape: persistent AWS Sign-in cookies on .signin.aws / *.signin.aws.
+  reset([
+    { host: '.signin.aws', name: 'aws-usi-authn', persistent: 1, expires: futureMicros() },
+    { host: '.us-east-1.sso.signin.aws', name: 'awsd2c-token-c', persistent: 1, expires: futureMicros() },
+  ]);
+  assert.doesNotThrow(
+    () => makeKeeper(false).requestRefresh({ accountId: 'acc-alphajump', mode: 'cdp-clean' }),
+    'an AWS Sign-in profile holds a long-lived IdP session, so cdp-clean is legitimate',
+  );
+  await makeKeeper(false).cancel();
+
+  // A look-alike host is not an IdP session, even with a matching cookie name.
+  reset([{ host: 'evil-signin.aws', name: 'aws-usi-authn', persistent: 1, expires: futureMicros() }]);
+  assert.throws(
+    () => makeKeeper(false).requestRefresh({ accountId: 'acc-alphajump', mode: 'cdp-clean' }),
+    (err) => err.code === 'KEEPER_CDP_NEEDS_GOOGLE_SESSION' && err.status === 409,
+    'a look-alike host must not satisfy the guard',
+  );
+
+  // Expired AWS session => refuse.
+  reset([{ host: '.signin.aws', name: 'aws-usi-authn', persistent: 1, expires: pastMicros() }]);
+  assert.throws(
+    () => makeKeeper(false).requestRefresh({ accountId: 'acc-alphajump', mode: 'cdp-clean' }),
+    (err) => err.code === 'KEEPER_CDP_NEEDS_GOOGLE_SESSION',
+    'an expired AWS IdP session must not be mistaken for a usable one',
+  );
+
+  // Session cookie (expires 0 / non-persistent) disappears with Chrome => refuse.
+  reset([{ host: '.signin.aws', name: 'aws-usi-authn', persistent: 0, expires: '0' }]);
+  assert.throws(
+    () => makeKeeper(false).requestRefresh({ accountId: 'acc-alphajump', mode: 'cdp-clean' }),
+    (err) => err.code === 'KEEPER_CDP_NEEDS_GOOGLE_SESSION',
+    'a session cookie cannot outlive a Chrome launch',
+  );
+
+  await fsp.rm(profileRoot, { recursive: true, force: true });
+});
+
 /* ----------------- D: the launch log carries the evidence, not just a verdict ---- */
 
 test('R36: launchFingerprint records the confounder that broke R35 (fresh vs reused)', async () => {
